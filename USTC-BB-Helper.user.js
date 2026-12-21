@@ -3,7 +3,7 @@
 // @name:zh-CN   USTC BB 助手
 // @license      gpl-3.0
 // @namespace    ustc-bb-helper
-// @version      1.4.8
+// @version      1.5.0
 // @description  Enhancements for USTC Blackboard: course and homework overviews, filterable homework status badges with keyboard-accessible ignore controls, courses sorted by unsubmitted homework with direct links, personalized color theme on all pages, auto login and off-campus authentication. Based on PRO's USTC Helper (GPL-3.0), no external dependencies.
 // @description:zh-CN  为中科大 bb 网络教学平台增强：课程与作业概览、提交状态筛选、支持键盘操作的忽略按钮；主页按未提交作业数排序，点击课程直达作业区；主页个性化主题颜色全站生效；自动登录及校外认证。基于 PRO 的 USTC Helper (GPL-3.0) bb 模块修复而来，无任何外部依赖。
 // @match        https://www.bb.ustc.edu.cn/*
@@ -30,8 +30,7 @@
         return;
     }
 
-    const isContentList = path === '/webapps/blackboard/content/listContent.jsp'
-        || path === '/webapps/blackboard/content/listContentEditable.jsp';
+    const isContentList = isListPath(path);
     const isPortal = path === '/webapps/portal/execute/tabs/tabAction';
     const isAssignment = path.startsWith('/webapps/assignment/');
 
@@ -232,7 +231,7 @@
     }
 
     const today = new Date().toLocaleDateString('sv'); // YYYY-MM-DD 本地时区
-    const CACHE_SCHEMA = 2;
+    const CACHE_SCHEMA = 3;
     const SNAPSHOT_MAX_AGE = 5 * 60 * 1000;
 
     function readCourseCache() {
@@ -240,7 +239,7 @@
             const raw = JSON.parse(localStorage.getItem('ustc-bb-portal') || 'null');
             if (!raw?.data || typeof raw.data !== 'object') return {};
             if (raw.schema === CACHE_SCHEMA) return raw.data;
-            // 旧版可能把未执行完的查询存成 0，只保留入口，不能继承计数或状态。
+            // 旧版可能漏查子目录，只保留入口，不能继承计数或状态。
             const data = {};
             for (const [courseId, entry] of Object.entries(raw.data)) {
                 if (entry?.url) data[courseId] = { url: entry.url };
@@ -271,7 +270,7 @@
     }
 
     // 门户和作业区共享逐项状态，切换页面时立即显示上次结果，同时重新核验。
-    function syncPortalCount(courseId, unsub, url, entries = []) {
+    function syncPortalCount(courseId, unsub, url, entries = [], folderFailures = 0) {
         const states = {};
         for (const entry of entries) {
             if (entry.contentId && [1, 2, 5].includes(entry.status)) {
@@ -280,7 +279,7 @@
         }
         saveCourseCache(courseId, { u: unsub, hw: true, url, states, total: entries.length,
             ignored: entries.filter(entry => entry.ignored).length, pending: 0,
-            failed: entries.filter(entry => entry.status === 3).length });
+            failed: folderFailures + entries.filter(entry => entry.status === 3).length });
     }
 
     function ignoreHw(courseId, contentId, ignore) {
@@ -433,17 +432,126 @@
         }));
     }
 
+    function isListPath(pathname) {
+        return /^\/webapps\/blackboard\/content\/(?:listContent(?:Editable)?|contentWrapper)\.jsp$/i.test(pathname);
+    }
+
+    function contentList(doc) {
+        return doc.querySelector('#content_listContainer, #contentList, .contentList');
+    }
+
+    // 同一目录的普通版和编辑版共用一个键。wrapper 和内层列表可能共用 content_id。
+    function folderKey(url) {
+        const id = url.searchParams.get('content_id') || url.pathname + url.search;
+        return /contentWrapper\.jsp$/i.test(url.pathname) ? 'wrapper:' + id : id;
+    }
+
+    function readItems(container, base, courseId, frames = false) {
+        const items = [];
+        const rows = frames ? container.querySelectorAll('iframe[src], frame[src]') : container.children;
+        for (const hw of rows) {
+            const a = frames ? hw : hw.querySelector('h3 a[href]') || hw.querySelector(':scope > a[href]');
+            const raw = a?.getAttribute(frames ? 'src' : 'href')?.trim();
+            if (!raw || raw.startsWith('#')) continue;
+            let url;
+            try { url = new URL(raw, base); } catch { continue; }
+            if (url.origin !== location.origin) continue;
+            const cid = url.searchParams.get('course_id');
+            if (cid && cid !== courseId) continue;
+            const contentId = url.searchParams.get('content_id');
+            if (isListPath(url.pathname) && cid === courseId) {
+                items.push({ hw, a, url, folder: folderKey(url) });
+            } else if (url.pathname.startsWith('/webapps/assignment/')) {
+                items.push({ hw, a, url, contentId, name: a.textContent.trim() });
+            }
+        }
+        return items;
+    }
+
+    async function loadItems(url, courseId) {
+        const html = await fetchWithRetry(url);
+        if (html === null) return null;
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        if (doc.querySelector('#login, form[action*="login"]')) return null;
+        const list = contentList(doc);
+        if (list) return readItems(list, url, courseId);
+        // 未识别到列表或内容框架时保留失败标记，不能按空目录处理。
+        const frames = readItems(doc, url, courseId, true);
+        return frames.length ? frames : null;
+    }
+
+    // 先按层读取目录，再按可达关系汇总。共享目录只请求一次，但每个入口都能显示其状态。
+    async function scanHomework(courseId, rootUrl, rows) {
+        const ignored = new Set(getIgnored(courseId));
+        const rootKey = folderKey(new URL(rootUrl));
+        const pages = new Map([[rootKey, rows]]);
+        const assignments = new Map();
+        let level = rows;
+        while (level.length) {
+            const next = [];
+            for (const item of level) {
+                if (item.folder) {
+                    if (pages.has(item.folder) || pages.size >= 500) continue;
+                    pages.set(item.folder, null);
+                    next.push(item);
+                } else {
+                    const key = item.contentId || item.url.href;
+                    if (!assignments.has(key)) {
+                        assignments.set(key, { courseId, contentId: item.contentId, name: item.name,
+                            link: item.url.href, ignored: ignored.has(item.contentId) });
+                    }
+                    item.entry = assignments.get(key);
+                }
+            }
+            const results = await Promise.all(next.map(async item => {
+                const children = await loadItems(item.url.href, courseId);
+                pages.set(item.folder, children);
+                return children || [];
+            }));
+            level = results.flat();
+        }
+        const failures = new Set();
+        for (const row of rows) {
+            if (!row.folder) continue;
+            const seen = new Set([rootKey]);
+            const members = new Set();
+            const queue = [row.folder];
+            row.failed = 0;
+            for (const key of queue) {
+                if (seen.has(key)) continue;
+                seen.add(key);
+                const children = pages.get(key);
+                if (!children) {
+                    failures.add(key);
+                    row.failed++;
+                    continue;
+                }
+                for (const child of children) {
+                    if (child.folder) queue.push(child.folder);
+                    else members.add(child.entry);
+                }
+            }
+            row.members = [...members];
+        }
+        return { entries: [...assignments.values()], failed: failures.size };
+    }
+
     async function findHomework(courseId) {
         try {
             const html = await fetchWithRetry(`/webapps/blackboard/execute/launcher?type=Course&id=${encodeURIComponent(courseId)}&url=`);
             if (html === null) return { u: 0, hw: true, url: null, failed: 1 };
             const doc = new DOMParser().parseFromString(html, 'text/html');
             if (doc.querySelector('#login, form[action*="login"]')) return { u: 0, hw: true, url: null, failed: 1 };
-            const anchors = [...doc.querySelectorAll('a[href*="listContent.jsp"], a[href*="listContentEditable.jsp"]')];
-            const hwAnchor = anchors.find(a => a.textContent.includes('作业区')) || anchors[0];
+            const anchors = [...doc.querySelectorAll('a[href*="listContent.jsp"], a[href*="listContentEditable.jsp"], a[href*="contentWrapper.jsp"]')];
+            // 不再回退到任意首个栏目，避免递归扫描整门课的资料区。
+            const hwAnchor = anchors.find(a => a.textContent.includes('作业区'))
+                || anchors.find(a => /作业|homework|assignments?/i.test(a.textContent));
             if (!hwAnchor) return { u: 0, hw: false, url: null };
-            const hwUrl = new URL(hwAnchor.getAttribute('href'), location.origin).href;
-            return { u: 0, hw: true, url: hwUrl };
+            const hwUrl = new URL(hwAnchor.getAttribute('href'), location.origin);
+            if (hwUrl.origin !== location.origin || hwUrl.searchParams.get('course_id') !== courseId) {
+                return { u: 0, hw: true, url: null, failed: 1 };
+            }
+            return { u: 0, hw: true, url: hwUrl.href };
         } catch (e) {
             console.warn(`[USTC BB Helper] Query course "${courseId}" failed:`, e);
             return { u: 0, hw: true, url: null, failed: 1 };
@@ -454,30 +562,18 @@
         let result = cachedUrl ? { u: 0, hw: true, url: cachedUrl } : await findHomework(courseId);
         onProgress({ ...result, pending: result.hw && !result.failed ? 1 : 0 });
         if (!result.hw || result.failed) return result;
-        let html = await fetchWithRetry(result.url);
-        let doc = html === null ? null : new DOMParser().parseFromString(html, 'text/html');
-        let list = doc?.getElementById('content_listContainer');
+        let rows = await loadItems(result.url, courseId);
         // 作业区入口可能被老师调整；旧链接失效时重新发现一次。
-        if (!list && cachedUrl) {
+        if (!rows && cachedUrl) {
             result = await findHomework(courseId);
             onProgress({ ...result, pending: result.hw && !result.failed ? 1 : 0 });
             if (!result.hw || result.failed) return result;
-            html = await fetchWithRetry(result.url);
-            doc = html === null ? null : new DOMParser().parseFromString(html, 'text/html');
-            list = doc?.getElementById('content_listContainer');
+            rows = await loadItems(result.url, courseId);
         }
-        if (!list) return { ...result, failed: 1 };
-        const ignored = getIgnored(courseId);
-        const entries = [...list.children].flatMap(hw => {
-            const a = hw.querySelector('h3 > a[href*="/webapps/assignment/"]');
-            if (!a) return [];
-            const link = new URL(a.getAttribute('href'), result.url);
-            const contentId = link.searchParams.get('content_id');
-            return [{ name: a.textContent, courseId, contentId, link: link.href,
-                skip: ignored.includes(contentId) }];
-        });
-        const unknown = entries.filter(entry => !entry.skip);
-        const progress = { ...result, pending: unknown.length, failed: 0, states: {}, total: entries.length,
+        if (!rows) return { ...result, failed: 1 };
+        const { entries, failed } = await scanHomework(courseId, result.url, rows);
+        const unknown = entries.filter(entry => !entry.ignored);
+        const progress = { ...result, pending: unknown.length, failed, states: {}, total: entries.length,
             ignored: entries.length - unknown.length };
         onProgress({ ...progress });
         if (unknown.length) await refreshStatuses(unknown, (entry, [status, extra]) => {
@@ -496,48 +592,78 @@
     }
 
     // ---------- 作业区：标注每个作业的提交状态 ----------
-    function initHwList() {
-        const pageTitle = document.getElementById('pageTitleText')?.children[0]?.textContent?.trim();
-        if (pageTitle !== '作业区') return;
-        const hwList = document.getElementById('content_listContainer');
-        if (!hwList) {
-            console.warn("[USTC BB Helper] 'content_listContainer' not found, skipped.");
+    function renderFolder(row, mode, filtering) {
+        const { members, hint, hw } = row;
+        const pending = members.some(entry => entry.refreshing);
+        const failed = row.failed || members.some(entry => entry.status === 3);
+        const count = members.filter(entry => entry.status === 2).length;
+        const ignored = members.filter(entry => entry.ignored).length;
+        const status = count ? 2 : pending ? 0 : failed ? 3 : ignored === members.length ? 4 : 1;
+        const labels = [];
+        if (count) labels.push(`未提交 ${count}`);
+        if (pending) labels.push('核验中');
+        if (failed) labels.push('查询未完成');
+        if (!labels.length && !members.length) labels.push('暂无作业');
+        else if (!labels.length && ignored < members.length) labels.push('已交齐');
+        if (ignored) labels.push(`已忽略 ${ignored}`);
+        hint.textContent = labels.join(' · ');
+        hint.className = `ustc-bb-hint ustc-bb-hint-${status}${pending ? ' ustc-bb-hint-busy' : ''}`;
+        hw.dataset.status = status;
+        hw.hidden = filtering && !members.some(mode.matches);
+    }
+
+    async function initHwList() {
+        const url = new URL(location.href);
+        const courseId = url.searchParams.get('course_id');
+        const hwList = contentList(document);
+        if (!courseId || !hwList) return;
+        const rows = readItems(hwList, url, courseId);
+        const title = document.getElementById('pageTitleText');
+        const snapshot = readCourseCache()[courseId];
+        const folders = rows.filter(row => row.folder);
+        // 只沿作业区向下查，避免在普通课件目录中发起整棵目录树的请求。
+        const prefix = 'ustc-bb-folder:' + courseId + ':';
+        let known = false;
+        try { known = !!sessionStorage.getItem(prefix + folderKey(url)); } catch { /* ignore */ }
+        const breadcrumb = document.querySelector('#crumb, #breadcrumbs, .breadcrumbs');
+        const isRoot = (snapshot?.url && folderKey(new URL(snapshot.url)) === folderKey(url))
+            || (!known && (title?.firstElementChild || title)?.textContent.trim() === '作业区');
+        if (!isRoot && !known && !breadcrumb?.textContent.includes('作业区') && !rows.some(row => !row.folder)) return;
+        for (const row of folders) {
+            if (row.folder !== folderKey(url)) {
+                try { sessionStorage.setItem(prefix + row.folder, '1'); } catch { /* ignore */ }
+            }
+            row.hint = document.createElement('span');
+            row.hint.className = 'ustc-bb-hint ustc-bb-hint-0 ustc-bb-hint-busy';
+            row.hint.textContent = '查询中';
+            row.a.after(row.hint);
+            row.hw.classList.add('ustc-bb-assignment');
+        }
+        const { entries, failed: folderFailures } = await scanHomework(courseId, url, rows);
+        if (!entries.length && !folders.length) {
+            if (isRoot) syncPortalCount(courseId, 0, location.href);
             return;
         }
 
-        // 先收集完整列表；筛选只改变可见性，不影响统计与主页缓存。
         const submitted = getSubmitted();
-        const snapshots = readCourseCache();
-        const entries = [...hwList.children].flatMap(hw => {
-            const linkEl = hw.querySelector('h3 > a');
-            if (!linkEl) return [];
-            const link = linkEl.href;
-            if (!link.includes('/webapps/assignment/')) return [];
-            const name = linkEl.textContent.trim();
+        const recent = snapshot?.t && Date.now() - snapshot.t < SNAPSHOT_MAX_AGE;
+        for (const entry of entries) {
+            const { contentId, ignored } = entry;
+            const cached = contentId ? (recent && snapshot.states?.[contentId]) || submitted[contentId] : null;
+            entry.status = ignored ? 4 : cached && [1, 2, 5].includes(cached.s) ? cached.s : 0;
+            entry.extra = entry.status === 5 ? cached.e : null;
+            entry.refreshing = !ignored;
+        }
+        const direct = rows.filter(row => row.entry);
+        for (const row of direct) {
             const actions = document.createElement('span');
             actions.className = 'ustc-bb-hw-actions';
-            const hint = actions.appendChild(document.createElement('span'));
-            const toggle = actions.appendChild(document.createElement('button'));
-            toggle.type = 'button';
-            toggle.className = 'ustc-bb-ignore';
-            linkEl.after(actions);
-            hw.classList.add('ustc-bb-assignment');
-            const params = new URL(link).searchParams;
-            const courseId = params.get('course_id');
-            const contentId = params.get('content_id');
-            const ignored = getIgnored(courseId).includes(contentId);
-            const snapshot = snapshots[courseId];
-            const recent = snapshot?.t && Date.now() - snapshot.t < SNAPSHOT_MAX_AGE;
-            const cached = contentId ? (recent && snapshot.states?.[contentId]) || submitted[contentId] : null;
-            const cachedStatus = cached && [1, 2, 5].includes(cached.s) ? cached.s : 0;
-            const cachedExtra = cached && cachedStatus === 5 ? cached.e : null;
-            return [{ hw, hint, toggle, link, name, courseId, contentId, ignored, refreshing: !ignored,
-                status: ignored ? 4 : cachedStatus, extra: cachedExtra }];
-        });
-        if (!entries.length) {
-            const courseId = new URLSearchParams(location.search).get('course_id');
-            if (courseId) syncPortalCount(courseId, 0, location.href);
-            return;
+            row.hint = actions.appendChild(document.createElement('span'));
+            row.toggle = actions.appendChild(document.createElement('button'));
+            row.toggle.type = 'button';
+            row.toggle.className = 'ustc-bb-ignore';
+            row.a.after(actions);
+            row.hw.classList.add('ustc-bb-assignment');
         }
 
         const overview = createOverview(hwList, '作业概览');
@@ -573,17 +699,18 @@
         function render() {
             const totals = modes.map(mode => entries.filter(mode.matches).length);
             const pending = entries.filter(entry => entry.status === 0 || entry.refreshing).length;
-            const failed = entries.filter(entry => entry.status === 3).length;
+            const failed = folderFailures + entries.filter(entry => entry.status === 3).length;
             overview.note.textContent = pending
                 ? `共 ${entries.length} 项作业 · 正在核验 ${pending} 项，上次结果仅供参考…`
-                : `共 ${entries.length} 项作业 · ${failed ? `${failed} 项查询失败，请打开作业确认` : '状态已更新，已忽略作业不计入待提交'}`;
+                : `${folderFailures ? '已查到' : '共'} ${entries.length} 项作业 · ${failed ? `${failed} 项查询失败，请打开对应条目确认` : '状态已更新，已忽略作业不计入待提交'}`;
             filterButtons.forEach(({ button, count }, index) => {
                 count.textContent = totals[index];
                 button.setAttribute('aria-pressed', String(activeFilter === index));
                 button.setAttribute('aria-label', `${modes[index].label} ${totals[index]}`);
             });
-            for (const entry of entries) {
-                const { hw, hint, toggle, status, extra, ignored, name } = entry;
+            for (const folder of folders) renderFolder(folder, modes[activeFilter], activeFilter !== 0);
+            for (const { hw, hint, toggle, entry } of direct) {
+                const { status, extra, ignored, name } = entry;
                 const hidden = !modes[activeFilter].matches(entry);
                 // 在禁用按钮/隐藏行之前转移焦点，避免键盘用户的焦点落回页面顶部。
                 if ((hidden && hw.contains(document.activeElement)) || ((status === 0 || entry.refreshing) && toggle === document.activeElement)) {
@@ -600,17 +727,14 @@
                 hw.dataset.status = status;
                 hw.hidden = hidden;
             }
-            empty.hidden = totals[activeFilter] > 0;
+            empty.hidden = totals[activeFilter] > 0 || (activeFilter === 0 && folders.length > 0);
             empty.textContent = pending ? '正在查询作业，请稍候…' : '当前筛选下没有作业。';
         }
 
         function syncPortal() {
-            if (entries.some(entry => entry.status === 0 || entry.refreshing)) return;
-            for (const courseId of new Set(entries.map(entry => entry.courseId))) {
-                const courseEntries = entries.filter(entry => entry.courseId === courseId);
-                const unsub = courseEntries.filter(entry => entry.status === 2).length;
-                syncPortalCount(courseId, unsub, location.href, courseEntries);
-            }
+            if (!isRoot || entries.some(entry => entry.status === 0 || entry.refreshing)) return;
+            const unsub = entries.filter(entry => entry.status === 2).length;
+            syncPortalCount(courseId, unsub, location.href, entries, folderFailures);
         }
 
         async function refresh(toRefresh) {
@@ -641,8 +765,8 @@
             syncPortal();
         }
 
-        for (const entry of entries) {
-            entry.toggle.addEventListener('click', event => {
+        for (const { entry, toggle } of direct) {
+            toggle.addEventListener('click', event => {
                 event.preventDefault();
                 event.stopPropagation();
                 if (entry.status === 0 || entry.refreshing) return;
@@ -659,10 +783,30 @@
                 }
             });
         }
-        render();
-        const toRefresh = entries.filter(entry => !entry.ignored);
-        if (toRefresh.length) refresh(toRefresh);
-        syncPortal();
+        function refreshList() {
+            const toRefresh = entries.filter(entry => !entry.ignored);
+            if (toRefresh.length) refresh(toRefresh);
+            else {
+                render();
+                syncPortal();
+            }
+        }
+        // 从子目录或作业页后退时，浏览器可能直接恢复旧 DOM。
+        window.addEventListener('pageshow', event => {
+            if (!event.persisted) return;
+            const ignored = new Set(getIgnored(courseId));
+            for (const entry of entries) {
+                entry.ignored = ignored.has(entry.contentId);
+                if (entry.ignored) {
+                    entry.refreshToken = null;
+                    entry.refreshing = false;
+                    entry.status = 4;
+                    entry.extra = null;
+                }
+            }
+            refreshList();
+        });
+        refreshList();
     }
 
     // ---------- 主页「当前学期课程」：按未提交作业数排序 ----------

@@ -27,7 +27,18 @@ const titles = [
     '选做作业 · 阅读与拓展',
 ];
 const esc = (text) => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
-const listUrl = id => `${listPath}?course_id=${id}&content_id=_area_1`;
+const folders = new Map([
+    ['_area_1', { name: '作业区', children: ['after', 'code', 'class'], items: [] }],
+    ['after', { name: '课后作业', items: [0, 2] }],
+    ['code', { name: '编程作业', children: ['lab'], items: [3] }],
+    ['lab', { name: '第一次实验', items: [1] }],
+    ['class', { name: '课堂作业', items: [2] }],
+]);
+if (process.env.BB_PREVIEW_FOLDERS === '1') {
+    courses.push({ id: '_108_1', title: 'CS5001.01.2026FA: 文件夹作业示例', teacher: '示例教师',
+        folders, states: ['pending', 'pending', 'submitted', 'graded'] });
+}
+const listUrl = (id, folder = '_area_1') => `${listPath}?course_id=${id}&content_id=${folder}`;
 const assignmentUrl = (id, index) => `${assignmentPath}?course_id=${id}&content_id=${id}_hw${index + 1}`;
 const homeworkTitle = (course, index) => process.env.BB_PREVIEW_EDGE_CASES === '1' && course.id === '_101_1' && index < 2
     ? '重名作业' : titles[index] || `练习 ${index + 1}`;
@@ -66,11 +77,12 @@ const baseCss = `
     @media (max-width: 650px) { .portal-grid, .portal-grid.portal-compact { grid-template-columns: 1fr; } main { padding: 16px 12px; } header { padding: 14px 16px; } header span { display: block; margin: 0; } nav { padding: 10px 16px; } .content-box { padding: 12px; } #content_listContainer { margin: -12px; } }
 `;
 
-function shell(title, body, baseline = false, compact = false, courseId = '_101_1') {
+function shell(title, body, baseline = false, compact = false, courseId = '_101_1', folderId) {
     const compareParams = new URLSearchParams();
     if (!baseline) compareParams.set('baseline', '1');
     if (compact) compareParams.set('compact', '1');
-    if (title === '作业区') compareParams.set('course_id', courseId);
+    if (title === '作业区' || folderId) compareParams.set('course_id', courseId);
+    if (folderId) compareParams.set('content_id', folderId);
     const widthParams = new URLSearchParams();
     if (baseline) widthParams.set('baseline', '1');
     if (!compact) widthParams.set('compact', '1');
@@ -114,10 +126,15 @@ function portal(baseline, compact) {
     return shell('我的主页', `<h1>我的主页</h1><div class="portal-grid${compact ? ' portal-compact' : ''}"><section class="portlet"><h2>当前学期课程</h2><div class="portlet-body"><ul class="courseListing">${rows}</ul></div></section><aside class="portlet"><h2>通知与公告</h2><div class="portlet-body"><div class="announcement"><strong>欢迎使用网络教学平台</strong><p>课程资料、作业和学习通知可以在对应课程中查看。</p></div><div class="announcement"><strong>学习小贴士</strong><p>请及时关注各门课程的作业要求与提交状态。</p></div><a href="${listUrl('_101_1')}">打开作业区示例 →</a></div></aside></div>`, baseline, compact);
 }
 
-function homework(course, baseline) {
-    const rows = (course.states || []).map((state, index) => `<li id="content${index + 1}" class="clearfix read"><img class="item_icon" src="${itemIcon}" alt=""><div class="item clearfix"><h3><a href="${assignmentUrl(course.id, index)}"><span>${esc(homeworkTitle(course, index))}</span></a></h3></div><div class="details"><div class="vtbegenerated"><p>请阅读课程讲义，按作业说明完成并上传解答文件。</p><p>附件：<a href="#instructions">作业说明.pdf</a> · 支持 PDF 格式</p></div></div></li>`).join('');
+function homework(course, baseline, folderId) {
+    const folder = course.folders?.get(folderId || '_area_1');
+    const title = folder?.name || '作业区';
+    const children = (folder?.children || []).map(id => `<li><span class="item_icon" aria-hidden="true" style="font-size:26px">📁</span><div class="item"><h3><a href="${listUrl(course.id, id)}">${course.folders.get(id).name}</a></h3></div></li>`).join('');
+    const indices = folder?.items || (course.states || []).map((_, index) => index);
+    const rows = indices.map(index => `<li id="content${index + 1}" class="clearfix read"><img class="item_icon" src="${itemIcon}" alt=""><div class="item clearfix"><h3><a href="${assignmentUrl(course.id, index)}"><span>${esc(homeworkTitle(course, index))}</span></a></h3></div><div class="details"><div class="vtbegenerated"><p>请阅读课程讲义，按作业说明完成并上传解答文件。</p><p>附件：<a href="#instructions">作业说明.pdf</a> · 支持 PDF 格式</p></div></div></li>`).join('');
     const resource = `<li id="course-resource" class="clearfix read"><img class="item_icon" src="${itemIcon}" alt=""><div class="item clearfix"><h3><a href="#course-resource"><span>课程资料 · 作业规范与参考资料</span></a></h3></div><div class="details"><div class="vtbegenerated"><p>这是普通课程资料，不是作业；切换作业状态筛选时应始终保留。</p></div></div></li>`;
-    return shell('作业区', `<p><a href="${portalPath}">我的主页</a> / ${esc(course.title)}</p><h1 id="pageTitleText"><span>作业区</span></h1><section class="content-box"><ul id="content_listContainer" class="contentList">${rows}${resource}</ul></section>`, baseline, false, course.id);
+    const back = title === '作业区' ? '' : ` / <a href="${listUrl(course.id)}">作业区</a>`;
+    return shell(title, `<p id="crumb"><a href="${portalPath}">我的主页</a> / ${esc(course.title)}${back}</p><h1 id="pageTitleText"><span>${title}</span></h1><section class="content-box"><ul id="content_listContainer" class="contentList">${children}${rows}${folder ? '' : resource}</ul></section>`, baseline, false, course.id, folderId);
 }
 
 function grades(course) {
@@ -173,7 +190,7 @@ const server = http.createServer(async (request, response) => {
                 if (course.error) return send(503, 'Simulated course query error');
                 send(200, course.states ? `<a href="${listUrl(course.id)}">作业区</a>` : '<p>此课程暂无作业区。</p>');
             } else if (url.pathname === listPath || url.pathname === listPath.replace('listContent', 'listContentEditable')) {
-                send(200, homework(course, url.searchParams.has('baseline')));
+                send(200, homework(course, url.searchParams.has('baseline'), url.searchParams.get('content_id')));
             } else if (url.pathname === gradesPath) {
                 if (process.env.BB_PREVIEW_GRADES_OFF === '1') return send(503, 'Simulated grade overview unavailable');
                 if (Number(process.env.BB_PREVIEW_GRADES_SLOW_MS) > 0) await delay(Number(process.env.BB_PREVIEW_GRADES_SLOW_MS));

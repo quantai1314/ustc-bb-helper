@@ -126,22 +126,85 @@ test('unavailable or ambiguous batch results fall back and report individual fai
     assert.deepEqual(completed.sort(), [['a1', 2], ['a2', 3]]);
 });
 
-function countContext(refreshStatuses) {
+function countContext(refreshStatuses, fixtures, ignored = []) {
     const entries = [entry('a', 'a1', '第一项'), entry('a', 'a2', '第二项')];
-    const list = { children: entries.map(item => ({
-        querySelector: () => ({ textContent: item.name, getAttribute: () => item.link }),
-    })) };
+    const requests = [];
     class FixtureDOMParser {
-        parseFromString() { return { getElementById: () => list }; }
+        parseFromString(page) {
+            const links = page.frames || page;
+            const anchors = links.map(item => ({ textContent: item.name, getAttribute: () => item.link }));
+            const list = { children: anchors.map(a => ({ querySelector: () => a })) };
+            return {
+                querySelector: selector => selector.includes('content_listContainer') && !page.frames ? list : null,
+                querySelectorAll: () => page.frames ? anchors : [],
+            };
+        }
     }
-    return contextFor('countUnsubmitted', {
+    const context = contextFor('countUnsubmitted', {
+        location: { origin: 'https://bb.fixture' }, requests,
         DOMParser: FixtureDOMParser,
-        fetchWithRetry: async () => '<fixture list>',
-        getIgnored: () => [],
-        getSubmitted: () => ({}),
+        fetchWithRetry: async url => {
+            requests.push(url);
+            if (!fixtures) return entries;
+            assert.ok(fixtures.has(url), 'unexpected request ' + url);
+            return fixtures.get(url);
+        },
+        getIgnored: () => ignored,
         refreshStatuses,
     });
+    for (const name of ['isListPath', 'contentList', 'folderKey', 'readItems', 'loadItems', 'scanHomework']) {
+        vm.runInContext(extractFunction(name), context);
+    }
+    return context;
 }
+
+const folder = (id, type = 'listContent', course = 'a') => ({
+    name: id, link: `https://bb.fixture/webapps/blackboard/content/${type}.jsp?course_id=${course}&content_id=${id}`,
+});
+
+test('nested folders deduplicate aliases, shared assignments and cycles, excluding unrelated links', async () => {
+    const root = folder('root'), left = folder('left'), right = folder('right');
+    const wrapper = folder('lab', 'contentWrapper'), lab = folder('lab');
+    const one = entry('a', 'a1', '第一项'), two = entry('a', 'a2', '第二项');
+    const pages = new Map([
+        [root.link, [left, right, one, folder('left', 'listContentEditable'),
+            folder('other', 'listContent', 'b'), entry('b', 'b1', '跨课'),
+            { link: left.link.replace('bb.fixture', 'other.fixture') }, { link: '#resource' }]],
+        [left.link, [wrapper, one]], [right.link, [wrapper, root]],
+        [wrapper.link, { frames: [lab] }], [lab.link, [two, left]],
+    ]);
+    const context = countContext(async (items, callback) => {
+        assert.deepEqual([...items].map(item => item.contentId), ['a2']);
+        callback(items[0], [2, null]);
+    }, pages, ['a1']);
+    const result = await context.countUnsubmitted('a', root.link, () => {});
+    assert.equal(result.total, 2);
+    assert.equal(result.ignored, 1);
+    assert.equal(result.u, 1);
+    assert.equal(result.failed, 0);
+    assert.deepEqual(context.requests.sort(), [...pages.keys()].sort());
+    const rows = await context.loadItems(root.link, 'a');
+    await context.scanHomework('a', root.link, rows);
+    for (const row of rows.filter(row => row.folder)) {
+        assert.deepEqual([...row.members].map(item => item.contentId).sort(), ['a1', 'a2']);
+    }
+});
+
+test('failed and unrecognized folders remain incomplete while empty folders are valid', async () => {
+    const root = folder('root'), empty = folder('empty'), missing = folder('missing'), broken = folder('broken');
+    const pages = new Map([
+        [root.link, [empty, missing, broken, entry('a', 'a1', '第一项')]],
+        [empty.link, []], [missing.link, null], [broken.link, { frames: [] }],
+    ]);
+    const context = countContext(async (items, callback) => callback(items[0], [2, null]), pages);
+    const result = await context.countUnsubmitted('a', root.link, () => {});
+    assert.equal(result.u, 1);
+    assert.equal(result.failed, 2);
+    pages.set(root.link, [missing]);
+    const incomplete = await context.countUnsubmitted('a', root.link, () => {});
+    assert.equal(incomplete.total, 0);
+    assert.equal(incomplete.failed, 1);
+});
 
 test('partial results retain known count and failure instead of complete zero', async () => {
     const progress = [];
@@ -225,6 +288,7 @@ test('older refresh completion cannot unlock a restored item or count a later ig
     const syncedCounts = [];
     const context = vm.createContext({
         entries, entry: a, location: { href: 'https://bb.fixture/area' },
+        isRoot: true, courseId: 'a', folderFailures: 0,
         render() {}, invalidatePortal() {},
         ignoreHw: (...args) => ignoreWrites.push(args),
         syncPortalCount: (_courseId, count) => syncedCounts.push(count),
@@ -237,7 +301,7 @@ test('older refresh completion cannot unlock a restored item or count a later ig
     });
     vm.runInContext(`${prototypeArrayFrom}\n${extractFunction('syncPortal', 8)}\n${extractFunction('refresh', 8)}`, context);
     // Exercise the real ignore/restore handler, including its pending-query guard.
-    const marker = "entry.toggle.addEventListener('click', ";
+    const marker = "toggle.addEventListener('click', ";
     const start = source.indexOf(marker) + marker.length;
     const end = source.indexOf('\n            });', start);
     assert.ok(start >= marker.length && end > start);
@@ -270,4 +334,8 @@ test('older refresh completion cannot unlock a restored item or count a later ig
     assert.equal(a.ignored, true);
     assert.equal(a.status, 4);
     assert.equal(syncedCounts.at(-1), 1);
+    context.isRoot = false;
+    const before = syncedCounts.length;
+    context.syncPortal();
+    assert.equal(syncedCounts.length, before, 'subfolders must never replace course totals or the root URL');
 });
