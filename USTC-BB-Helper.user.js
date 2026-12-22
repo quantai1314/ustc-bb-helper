@@ -3,7 +3,7 @@
 // @name:zh-CN   USTC BB 助手
 // @license      gpl-3.0
 // @namespace    ustc-bb-helper
-// @version      1.5.0
+// @version      1.5.1
 // @description  Enhancements for USTC Blackboard: course and homework overviews, filterable homework status badges with keyboard-accessible ignore controls, courses sorted by unsubmitted homework with direct links, personalized color theme on all pages, auto login and off-campus authentication. Based on PRO's USTC Helper (GPL-3.0), no external dependencies.
 // @description:zh-CN  为中科大 bb 网络教学平台增强：课程与作业概览、提交状态筛选、支持键盘操作的忽略按钮；主页按未提交作业数排序，点击课程直达作业区；主页个性化主题颜色全站生效；自动登录及校外认证。基于 PRO 的 USTC Helper (GPL-3.0) bb 模块修复而来，无任何外部依赖。
 // @match        https://www.bb.ustc.edu.cn/*
@@ -230,7 +230,6 @@
         } catch (e) { /* ignore */ }
     }
 
-    const today = new Date().toLocaleDateString('sv'); // YYYY-MM-DD 本地时区
     const CACHE_SCHEMA = 3;
     const SNAPSHOT_MAX_AGE = 5 * 60 * 1000;
 
@@ -255,7 +254,7 @@
             const data = readCourseCache();
             const complete = !result.failed && !result.pending;
             data[courseId] = { ...result, u: complete ? result.u : null, t: Date.now() };
-            localStorage.setItem('ustc-bb-portal', JSON.stringify({ schema: CACHE_SCHEMA, date: today, data }));
+            localStorage.setItem('ustc-bb-portal', JSON.stringify({ schema: CACHE_SCHEMA, data }));
         } catch (e) { /* ignore */ }
     }
 
@@ -265,7 +264,7 @@
             const data = readCourseCache();
             if (!data[courseId]) return;
             data[courseId] = { url: data[courseId].url };
-            localStorage.setItem('ustc-bb-portal', JSON.stringify({ schema: CACHE_SCHEMA, date: today, data }));
+            localStorage.setItem('ustc-bb-portal', JSON.stringify({ schema: CACHE_SCHEMA, data }));
         } catch (e) { /* ignore */ }
     }
 
@@ -360,9 +359,9 @@
             if (html === null) return [3, null];
             const doc = new DOMParser().parseFromString(html, 'text/html');
             const title = doc.getElementById('pageTitleText')?.textContent?.trim() ?? '';
-            if (title.startsWith('上载作业')) {
+            if (/^(上载作业|Upload Assignment)/i.test(title)) {
                 return [2, null];
-            } else if (title.startsWith('复查提交历史记录')) {
+            } else if (/^(复查提交历史记录|Review Submission History)/i.test(title)) {
                 const grade = doc.getElementById('aggregateGrade');
                 const suffix = doc.getElementById('aggregateGrade_pointsPossible');
                 const score = grade ? parseFloat(grade.value) : NaN;
@@ -541,7 +540,7 @@
             const html = await fetchWithRetry(`/webapps/blackboard/execute/launcher?type=Course&id=${encodeURIComponent(courseId)}&url=`);
             if (html === null) return { u: 0, hw: true, url: null, failed: 1 };
             const doc = new DOMParser().parseFromString(html, 'text/html');
-            if (doc.querySelector('#login, form[action*="login"]')) return { u: 0, hw: true, url: null, failed: 1 };
+            if (doc.querySelector('#login, form[action*="login"]')) return { u: 0, hw: true, url: null, failed: 1, expired: true };
             const anchors = [...doc.querySelectorAll('a[href*="listContent.jsp"], a[href*="listContentEditable.jsp"], a[href*="contentWrapper.jsp"]')];
             // 不再回退到任意首个栏目，避免递归扫描整门课的资料区。
             const hwAnchor = anchors.find(a => a.textContent.includes('作业区'))
@@ -594,6 +593,7 @@
     // ---------- 作业区：标注每个作业的提交状态 ----------
     function renderFolder(row, mode, filtering) {
         const { members, hint, hw } = row;
+        if (!members) return; // 目录仍在读取，保持「查询中」
         const pending = members.some(entry => entry.refreshing);
         const failed = row.failed || members.some(entry => entry.status === 3);
         const count = members.filter(entry => entry.status === 2).length;
@@ -609,7 +609,8 @@
         hint.textContent = labels.join(' · ');
         hint.className = `ustc-bb-hint ustc-bb-hint-${status}${pending ? ' ustc-bb-hint-busy' : ''}`;
         hw.dataset.status = status;
-        hw.hidden = filtering && !members.some(mode.matches);
+        // 没查完整的文件夹里可能还有符合条件的作业，筛选时不能藏起来。
+        hw.hidden = filtering && !failed && !members.some(mode.matches);
     }
 
     async function initHwList() {
@@ -623,12 +624,12 @@
         const folders = rows.filter(row => row.folder);
         // 只沿作业区向下查，避免在普通课件目录中发起整棵目录树的请求。
         const prefix = 'ustc-bb-folder:' + courseId + ':';
-        let known = false;
-        try { known = !!sessionStorage.getItem(prefix + folderKey(url)); } catch { /* ignore */ }
+        let inHomework = false;
+        try { inHomework = !!sessionStorage.getItem(prefix + folderKey(url)); } catch { /* ignore */ }
         const breadcrumb = document.querySelector('#crumb, #breadcrumbs, .breadcrumbs');
         const isRoot = (snapshot?.url && folderKey(new URL(snapshot.url)) === folderKey(url))
-            || (!known && (title?.firstElementChild || title)?.textContent.trim() === '作业区');
-        if (!isRoot && !known && !breadcrumb?.textContent.includes('作业区') && !rows.some(row => !row.folder)) return;
+            || (!inHomework && (title?.firstElementChild || title)?.textContent.trim() === '作业区');
+        if (!isRoot && !inHomework && !breadcrumb?.textContent.includes('作业区') && !rows.some(row => !row.folder)) return;
         for (const row of folders) {
             if (row.folder !== folderKey(url)) {
                 try { sessionStorage.setItem(prefix + row.folder, '1'); } catch { /* ignore */ }
@@ -639,7 +640,12 @@
             row.a.after(row.hint);
             row.hw.classList.add('ustc-bb-assignment');
         }
-        const { entries, failed: folderFailures } = await scanHomework(courseId, url, rows);
+        // 本页作业在首次等待之前就已登记，先显示和查询它们，不等文件夹读完。
+        const scan = scanHomework(courseId, url, rows);
+        const direct = rows.filter(row => row.entry);
+        const entries = [...new Set(direct.map(row => row.entry))];
+        let scanning = folders.length > 0;
+        let folderFailures = 0;
         if (!entries.length && !folders.length) {
             if (isRoot) syncPortalCount(courseId, 0, location.href);
             return;
@@ -647,14 +653,14 @@
 
         const submitted = getSubmitted();
         const recent = snapshot?.t && Date.now() - snapshot.t < SNAPSHOT_MAX_AGE;
-        for (const entry of entries) {
+        function restoreEntry(entry) {
             const { contentId, ignored } = entry;
             const cached = contentId ? (recent && snapshot.states?.[contentId]) || submitted[contentId] : null;
             entry.status = ignored ? 4 : cached && [1, 2, 5].includes(cached.s) ? cached.s : 0;
             entry.extra = entry.status === 5 ? cached.e : null;
             entry.refreshing = !ignored;
         }
-        const direct = rows.filter(row => row.entry);
+        entries.forEach(restoreEntry);
         for (const row of direct) {
             const actions = document.createElement('span');
             actions.className = 'ustc-bb-hw-actions';
@@ -700,8 +706,9 @@
             const totals = modes.map(mode => entries.filter(mode.matches).length);
             const pending = entries.filter(entry => entry.status === 0 || entry.refreshing).length;
             const failed = folderFailures + entries.filter(entry => entry.status === 3).length;
-            overview.note.textContent = pending
-                ? `共 ${entries.length} 项作业 · 正在核验 ${pending} 项，上次结果仅供参考…`
+            overview.note.textContent = scanning
+                ? `已找到 ${entries.length} 项作业 · 正在读取文件夹…`
+                : pending ? `共 ${entries.length} 项作业 · 正在核验 ${pending} 项，上次结果仅供参考…`
                 : `${folderFailures ? '已查到' : '共'} ${entries.length} 项作业 · ${failed ? `${failed} 项查询失败，请打开对应条目确认` : '状态已更新，已忽略作业不计入待提交'}`;
             filterButtons.forEach(({ button, count }, index) => {
                 count.textContent = totals[index];
@@ -728,11 +735,12 @@
                 hw.hidden = hidden;
             }
             empty.hidden = totals[activeFilter] > 0 || (activeFilter === 0 && folders.length > 0);
-            empty.textContent = pending ? '正在查询作业，请稍候…' : '当前筛选下没有作业。';
+            empty.textContent = scanning || pending ? '正在查询作业，请稍候…'
+                : failed ? `当前筛选下没有已查到的作业，另有 ${failed} 项查询失败待确认。` : '当前筛选下没有作业。';
         }
 
         function syncPortal() {
-            if (!isRoot || entries.some(entry => entry.status === 0 || entry.refreshing)) return;
+            if (!isRoot || scanning || entries.some(entry => entry.status === 0 || entry.refreshing)) return;
             const unsub = entries.filter(entry => entry.status === 2).length;
             syncPortalCount(courseId, unsub, location.href, entries, folderFailures);
         }
@@ -807,6 +815,23 @@
             refreshList();
         });
         refreshList();
+        if (!scanning) return;
+
+        const result = await scan;
+        const known = new Set(entries);
+        const added = result.entries.filter(entry => !known.has(entry));
+        added.forEach(restoreEntry);
+        entries.push(...added);
+        folderFailures = result.failed;
+        scanning = false;
+        // 文件夹里出现同名作业时，先前按唯一标题得到的结果不再可靠，一并重查。
+        const names = new Set(added.map(entry => normalizeName(entry.name)));
+        const toRefresh = entries.filter(entry => !entry.ignored && names.has(normalizeName(entry.name)));
+        if (toRefresh.length) refresh(toRefresh);
+        else {
+            render();
+            syncPortal();
+        }
     }
 
     // ---------- 主页「当前学期课程」：按未提交作业数排序 ----------
@@ -868,7 +893,9 @@
             overview.values[1].textContent = items.filter(item => item.unsub > 0).length;
             overview.values[2].textContent = items.length;
             overview.note.textContent = pending
-                ? `正在查询 ${pending} 门课程，统计会自动更新…`
+                ? items.some(item => item.stale) ? `正在重新核验 ${pending} 门课程，暂时显示上次结果…`
+                    : `正在查询 ${pending} 门课程，统计会自动更新…`
+                : items.some(item => item.expired) ? '登录已过期，请重新登录后再点击刷新。标注「上次结果」的数字尚未重新核验。'
                 : failed ? `${failed} 门课程未查完整，已查到的待交仍计入统计，可重试查询。`
                     : `最近核验 ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · 点击课程进入作业区`;
             retry.textContent = failed ? '重试未完成查询' : '刷新作业状态';
@@ -879,8 +906,11 @@
         // 缓存只用于先展示上次结果和直达链接，每次进入仍重新检查作业列表。
         let lastRefresh = Date.now();
 
-        function sortCourses() {
-            const key = item => item.unsub > 0 ? -item.unsub : item.ready && !item.failed && item.hasHw ? 0 : 1;
+        // 有上次结果时先按它排好，核验期间不动，全部查完再排一次，避免卡片在点击时移位。
+        function sortCourses(force = false) {
+            if (!force && items.some(item => !item.ready) && items.some(item => typeof item.previousCount === 'number')) return;
+            const done = item => item.hasHw && (item.ready ? !item.failed : item.previousCount === 0);
+            const key = item => item.unsub > 0 ? -item.unsub : done(item) ? 0 : 1;
             const sorted = items.slice().sort((a, b) => key(a) - key(b));
             const focused = ul.contains(document.activeElement) ? document.activeElement : null;
             sorted.forEach((item, index) => {
@@ -898,7 +928,11 @@
             } else if (item.unsub > 0) {
                 kind = 2;
                 label = `未提交 ${item.unsub}`;
-                if (!item.ready) {
+                if (item.stale) {
+                    busy = !item.ready;
+                    notes.push(busy ? '上次结果，正在重新核验'
+                        : item.expired ? '上次结果，登录已过期' : '上次结果，本次查询失败');
+                } else if (!item.ready) {
                     busy = true;
                     notes.push(item.pending ? `核验中，剩余 ${item.pending} 项，数量可能增加` : '核验中，数量可能增加');
                 } else if (item.failed) {
@@ -908,7 +942,7 @@
                 busy = true;
                 label = '查询中';
                 if (typeof item.previousCount === 'number') {
-                    notes.push(item.previousCount > 0 ? `上次待交 ${item.previousCount}，正在重新核验` : '上次已交齐，正在重新核验');
+                    notes.push('上次已交齐，正在重新核验');
                 } else if (item.pending) {
                     notes.push(`正在核验，剩余 ${item.pending} 项`);
                 }
@@ -918,7 +952,7 @@
             } else {
                 kind = 3;
                 label = '查询未完成';
-                notes.push('部分请求失败，可点击上方按钮重试');
+                notes.push(item.expired ? '登录已过期，请重新登录' : '部分请求失败，可点击上方按钮重试');
             }
             if (item.hasHw && item.ready && item.ignored) notes.push(`已忽略 ${item.ignored} 项`);
             item.badge.className = `ustc-bb-hint ustc-bb-hint-${kind}${busy ? ' ustc-bb-hint-busy' : ''}`;
@@ -930,42 +964,76 @@
         }
 
         async function queryCourse(item) {
+            const cached = readCourseCache()[item.courseId];
+            // 本页查到过的数字优先；上次没查完整且为 0 时不能当成已交齐，改用缓存中的完整统计。
+            item.previousCount = item.queried && (item.unsub > 0 || !item.failed) ? item.unsub : cached?.u;
+            item.hasHw = item.queried ? item.hasHw : cached?.hw !== false;
+            item.queried = true;
             item.ready = false;
             item.failed = 0;
-            item.unsub = 0;
-            item.hasHw = true;
-            const cached = readCourseCache()[item.courseId];
-            item.previousCount = cached?.u;
+            item.pending = 0;
+            item.expired = false;
+            item.stale = item.previousCount > 0;
+            item.unsub = item.stale ? item.previousCount : 0;
             if (cached?.url) {
                 item.url = cached.url;
                 item.a.href = cached.url;
             }
             updateBadge(item);
-            const applyResult = res => {
-                item.unsub = res.u;
+            const applyResult = (res, keepPrevious) => {
+                item.stale = keepPrevious && item.previousCount > 0;
+                item.unsub = item.stale ? item.previousCount : res.u;
                 item.hasHw = res.hw;
                 item.failed = (res.failed || 0) + (item.ready ? res.pending || 0 : 0);
                 item.pending = res.pending || 0;
                 item.total = res.total;
                 item.ignored = res.ignored || 0;
+                item.expired = !!res.expired;
                 item.url = res.url || item.url;
                 if (res.url) item.a.href = res.url;
             };
             try {
                 const res = await countUnsubmitted(item.courseId, cached?.url, progress => {
-                    applyResult(progress);
+                    applyResult(progress, true);
                     updateBadge(item);
                 });
+                // 连作业列表都没读到时，本次没有任何新信息，保留上次的数字和缓存（含作业区链接）。
+                const unread = res.hw && res.failed > 0 && res.total === undefined;
                 item.ready = true;
-                applyResult(res);
-                saveCourseCache(item.courseId, { ...res, failed: item.failed });
+                applyResult(res, unread);
+                if (!unread || (res.url && !cached?.url)) saveCourseCache(item.courseId, { ...res, failed: item.failed });
             } catch (error) {
                 console.warn(`[USTC BB Helper] Query course "${item.courseId}" failed:`, error);
                 item.failed = Math.max(1, item.pending);
                 item.ready = true;
             }
             updateBadge(item);
+            refreshChanged();
         }
+
+        // 其他标签页忽略、打开或提交作业后，只重查受影响的课程；页面在后台时等切回来再查。
+        const changed = new Set();
+        function refreshChanged() {
+            if (document.hidden) return;
+            for (const item of items) {
+                if (item.ready && changed.delete(item.courseId)) queryCourse(item);
+            }
+        }
+        window.addEventListener('storage', event => {
+            const prefix = 'ustc-bb-ignored:';
+            if (event.key?.startsWith(prefix)) changed.add(event.key.slice(prefix.length));
+            else if (event.key === 'ustc-bb-portal') {
+                try {
+                    const before = JSON.parse(event.oldValue)?.data || {};
+                    const after = JSON.parse(event.newValue)?.data || {};
+                    // 只认「统计被清除」。另一个主页写入新统计时不响应，避免两个主页互相触发查询。
+                    for (const id of Object.keys(before)) {
+                        if (before[id].t && after[id] && !after[id].t) changed.add(id);
+                    }
+                } catch (e) { /* ignore */ }
+            }
+            refreshChanged();
+        });
 
         retry.addEventListener('click', () => {
             const failed = items.filter(item => item.ready && item.failed);
@@ -979,6 +1047,7 @@
         function refreshAfterReturn() {
             if (items.some(item => !item.ready)) return;
             lastRefresh = Date.now();
+            changed.clear();
             items.forEach(item => queryCourse(item));
         }
         window.addEventListener('pageshow', event => {
@@ -986,8 +1055,10 @@
         });
         document.addEventListener('visibilitychange', () => {
             if (!document.hidden && Date.now() - lastRefresh > 60000) refreshAfterReturn();
+            refreshChanged();
         });
         items.forEach(item => queryCourse(item));
+        sortCourses(true);
     }
 
     if (isContentList) initHwList();

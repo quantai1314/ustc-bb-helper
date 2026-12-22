@@ -26,10 +26,10 @@ function extractFunction(name, indent = 4) {
     return source.slice(match.index, end + boundary.length);
 }
 
-function contextFor(name, bindings = {}) {
+function contextFor(name, bindings = {}, indent = 4) {
     const context = vm.createContext({ console, URL, ...bindings });
     vm.runInContext(prototypeArrayFrom, context);
-    vm.runInContext(`const normalizeName = name => name.replace(/\\s+/g, ' ').trim();\n${extractFunction(name)}`, context);
+    vm.runInContext(`const normalizeName = name => name.replace(/\\s+/g, ' ').trim();\n${extractFunction(name, indent)}`, context);
     return context;
 }
 
@@ -236,7 +236,7 @@ function cacheContext(initial = null) {
     });
     const schema = source.match(/^    const CACHE_SCHEMA = .+;$/m)?.[0];
     assert.ok(schema, 'cache schema must be versioned');
-    vm.runInContext(`${prototypeArrayFrom}\n${schema}\nconst today = '2026-10-25';\n${[
+    vm.runInContext(`${prototypeArrayFrom}\n${schema}\n${[
         'readCourseCache', 'saveCourseCache', 'syncPortalCount',
     ].map(name => extractFunction(name)).join('\n')}`, context);
     return { context, readStored: () => JSON.parse(stored) };
@@ -288,7 +288,7 @@ test('older refresh completion cannot unlock a restored item or count a later ig
     const syncedCounts = [];
     const context = vm.createContext({
         entries, entry: a, location: { href: 'https://bb.fixture/area' },
-        isRoot: true, courseId: 'a', folderFailures: 0,
+        isRoot: true, courseId: 'a', folderFailures: 0, scanning: false,
         render() {}, invalidatePortal() {},
         ignoreHw: (...args) => ignoreWrites.push(args),
         syncPortalCount: (_courseId, count) => syncedCounts.push(count),
@@ -334,8 +334,121 @@ test('older refresh completion cannot unlock a restored item or count a later ig
     assert.equal(a.ignored, true);
     assert.equal(a.status, 4);
     assert.equal(syncedCounts.at(-1), 1);
-    context.isRoot = false;
     const before = syncedCounts.length;
+    context.scanning = true;
+    context.syncPortal();
+    assert.equal(syncedCounts.length, before, 'totals must not be synchronized before folders are read');
+    context.scanning = false;
+    context.isRoot = false;
     context.syncPortal();
     assert.equal(syncedCounts.length, before, 'subfolders must never replace course totals or the root URL');
+});
+
+// Fake rows cover the status decisions; selectors against real markup still need the preview.
+function gradeRow({ name, category = '作业', rowClass = '', activity = '', grade = '-', points = '', history, needsGrading, icon }) {
+    const text = value => ({ textContent: value });
+    const cell = {
+        cloneNode: () => ({ textContent: name, querySelectorAll: () => [] }),
+        querySelector: () => (history ? {} : null),
+    };
+    const nodes = {
+        '.gradable': cell, '.itemCat': text(category), '.activity .activityType': text(activity),
+        '.grade > .grade': text(grade), '.pointsPossible': points ? text(points) : null,
+        '.gradeStatus img[src*="needs_grading"]': needsGrading ? {} : null,
+        '.gradeStatus img, .gradeStatus .tooltip': needsGrading || icon ? {} : null,
+    };
+    return {
+        classList: { contains: value => rowClass.split(' ').includes(value) },
+        querySelector: selector => {
+            assert.ok(selector in nodes, 'unexpected selector ' + selector);
+            return nodes[selector];
+        },
+    };
+}
+
+test('grade rows map to statuses and leave drafts, manual grades and duplicates undecided', async () => {
+    const upcoming = { rowClass: 'upcoming_item_row', activity: '尚未评分' };
+    const rows = [
+        gradeRow({ name: '总计', rowClass: 'calculatedRow' }),
+        gradeRow({ name: '期中测验', category: '测试', ...upcoming }),
+        gradeRow({ name: ' 待  交 ', ...upcoming }),
+        gradeRow({ name: 'English', category: 'Assignment', rowClass: 'upcoming_item_row', activity: 'Not graded' }),
+        gradeRow({ name: '已交', rowClass: 'upcoming_item_row', activity: '已提交', needsGrading: true }),
+        gradeRow({ name: '已评分', rowClass: 'graded_item_row', activity: '已评分', grade: '96.00000', points: '/100', history: true }),
+        gradeRow({ name: '草稿', rowClass: 'upcoming_item_row', activity: '进行中', icon: true }),
+        gradeRow({ name: '人工零分', rowClass: 'graded_item_row', activity: '已评分', grade: '0.00000' }),
+        gradeRow({ name: '重名', ...upcoming }), gradeRow({ name: '重名', ...upcoming }),
+    ];
+    const context = contextFor('queryGradeStatuses', {
+        fetchWithRetry: async () => 'page',
+        DOMParser: class { parseFromString() { return { querySelectorAll: () => rows }; } },
+    });
+    const statuses = await context.queryGradeStatuses('a');
+    assert.deepEqual(JSON.parse(JSON.stringify([...statuses])), [
+        ['待 交', [2, null]], ['English', [2, null]], ['已交', [1, null]], ['已评分', [5, '96 /100']],
+        ['草稿', null], ['人工零分', null], ['重名', null],
+    ]);
+});
+
+test('single assignment pages are recognized in Chinese and English', async () => {
+    let title;
+    const context = contextFor('queryStatus', {
+        fetchWithRetry: async () => 'page',
+        DOMParser: class {
+            parseFromString() { return { getElementById: id => (id === 'pageTitleText' ? { textContent: title } : null) }; }
+        },
+    });
+    for (const [text, status] of [['上载作业: 一', 2], ['Upload Assignment: 1', 2], ['复查提交历史记录: 一', 1],
+        ['Review Submission History: 1', 1], ['其他页面', 3]]) {
+        title = text;
+        assert.equal((await context.queryStatus('x'))[0], status, text);
+    }
+});
+
+test('filters keep incomplete folders visible and hide complete non-matching ones', () => {
+    const context = contextFor('renderFolder');
+    const pendingOnly = { matches: item => item.status === 2 };
+    const row = (members, failed = 0) => ({ members, failed, hint: {}, hw: { dataset: {}, hidden: false } });
+    const failed = row([], 1), done = row([{ status: 1 }]), unread = row(undefined);
+    for (const item of [failed, done, unread]) context.renderFolder(item, pendingOnly, true);
+    assert.equal(failed.hw.hidden, false);
+    assert.equal(done.hw.hidden, true);
+    assert.equal(unread.hw.hidden, false);
+});
+
+function courseContext(cached, count) {
+    const saved = [];
+    const shown = [];
+    const context = contextFor('queryCourse', {
+        readCourseCache: () => (cached ? { a: cached } : {}),
+        saveCourseCache: (id, result) => saved.push(result),
+        countUnsubmitted: count, refreshChanged() {},
+        updateBadge: item => shown.push(item.unsub),
+    }, 8);
+    context.console = { ...console, warn() {} };
+    return { context, saved, shown };
+}
+
+test('rechecking keeps the previous count until the course is complete', async () => {
+    const { context, saved, shown } = courseContext({ u: 3, hw: true, url: 'area' }, async (id, url, onProgress) => {
+        onProgress({ u: 0, hw: true, url, pending: 1 });
+        onProgress({ u: 1, hw: true, url, pending: 1, total: 2 });
+        return { u: 2, hw: true, url, pending: 0, failed: 0, total: 2 };
+    });
+    const item = { courseId: 'a', a: {}, unsub: 0 };
+    await context.queryCourse(item);
+    assert.deepEqual(shown, [3, 3, 3, 2]);
+    assert.equal(item.stale, false);
+    assert.equal(saved.length, 1);
+});
+
+test('failure before reading the list keeps the count and cached homework link', async () => {
+    const cached = { u: 3, hw: true, url: 'area' };
+    const { context, saved } = courseContext(cached, async () => ({ u: 0, hw: true, url: null, failed: 1, expired: true }));
+    const item = { courseId: 'a', a: {}, unsub: 0 };
+    await context.queryCourse(item);
+    assert.equal(item.unsub, 3);
+    assert.ok(item.stale && item.expired && item.failed);
+    assert.equal(item.a.href, 'area');
+    assert.deepEqual(saved, [], 'an unread course must not overwrite its cache');
 });
