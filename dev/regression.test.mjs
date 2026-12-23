@@ -26,6 +26,10 @@ function extractFunction(name, indent = 4) {
     return source.slice(match.index, end + boundary.length);
 }
 
+// 日期相关的函数和常量一起取出，按脚本原样执行。
+const timeSource = [...source.matchAll(/^    const (?:HOUR|DAY|BEIJING) = .+;$/gm)].map(match => match[0]).join('\n')
+    + ['dayStart', 'dateParts', 'monthDay', 'remaining', 'groupTasks', 'parseDue', 'readDue'].map(name => '\n' + extractFunction(name)).join('');
+
 function contextFor(name, bindings = {}, indent = 4) {
     const context = vm.createContext({ console, URL, ...bindings });
     vm.runInContext(prototypeArrayFrom, context);
@@ -152,7 +156,7 @@ function countContext(refreshStatuses, fixtures, ignored = []) {
         getIgnored: () => ignored,
         refreshStatuses,
     });
-    for (const name of ['isListPath', 'contentList', 'folderKey', 'readItems', 'loadItems', 'scanHomework']) {
+    for (const name of ['toItems', 'isListPath', 'contentList', 'folderKey', 'readItems', 'loadItems', 'scanHomework']) {
         vm.runInContext(extractFunction(name), context);
     }
     return context;
@@ -237,7 +241,7 @@ function cacheContext(initial = null) {
     const schema = source.match(/^    const CACHE_SCHEMA = .+;$/m)?.[0];
     assert.ok(schema, 'cache schema must be versioned');
     vm.runInContext(`${prototypeArrayFrom}\n${schema}\n${[
-        'readCourseCache', 'saveCourseCache', 'syncPortalCount',
+        'readCourseCache', 'saveCourseCache', 'clearedCourses', 'toItems', 'syncPortalCount',
     ].map(name => extractFunction(name)).join('\n')}`, context);
     return { context, readStored: () => JSON.parse(stored) };
 }
@@ -253,30 +257,58 @@ test('legacy zero statistics migrate as URL only and cannot suppress a fresh cou
     assert.equal(entry.states, undefined);
 });
 
-test('cache rejects a zero with unresolved items or failures but retains reusable states', () => {
+test('schema 3 caches lack names and due dates, so only the homework link is kept', () => {
+    const { context } = cacheContext({ schema: 3, data: {
+        a: { u: 2, hw: true, url: 'https://bb.fixture/area', t: 1, states: { a1: { s: 2, e: null } } },
+        b: { u: 0, hw: false, url: null, t: 1 },
+    } });
+    assert.deepEqual(JSON.parse(JSON.stringify(context.readCourseCache())), { a: { url: 'https://bb.fixture/area' } });
+});
+
+test('only a cleared count in the current cache format triggers a recheck in other tabs', () => {
+    const { context } = cacheContext();
+    const cache = (data, schema = 4) => JSON.stringify({ schema, data });
+    const full = { a: { url: 'x', u: 1, t: 1 }, b: { url: 'y', u: 0, t: 1 } };
+    const cleared = { a: { url: 'x' }, b: full.b };
+    const ids = (...values) => [...context.clearedCourses(...values)];
+    assert.deepEqual(ids(cache(full), cache(cleared)), ['a']);
+    assert.deepEqual(ids(cache(full), cache({ ...full, a: { url: 'x', u: 2, t: 2 } })), [], 'a new count is not a cleared one');
+    // 新旧两个版本的主页同时可见时，互相改写格式不能引发无休止的查询。
+    assert.deepEqual(ids(cache(full), cache({ a: { url: 'x' }, b: { url: 'y' } }, 3)), []);
+    assert.deepEqual(ids(cache(full, 3), cache({ a: { url: 'x' }, b: { url: 'y' } })), []);
+    assert.deepEqual(ids(null, cache(full)), []);
+    assert.deepEqual(ids(cache(full), null), []);
+    assert.deepEqual(ids(cache(full), 'broken'), []);
+});
+
+test('cache rejects a zero with unresolved items or failures but retains reusable items', () => {
     const { context, readStored } = cacheContext();
-    const states = { a1: { s: 2, e: null } };
-    context.saveCourseCache('a', { u: 0, pending: 1, failed: 0, states });
+    const items = [{ id: 'a1', name: '第一项', link: 'x', due: 0, s: 2, e: null }];
+    context.saveCourseCache('a', { u: 0, pending: 1, failed: 0, items });
     assert.equal(readStored().data.a.u, null);
-    context.saveCourseCache('a', { u: 0, pending: 0, failed: 1, states });
+    context.saveCourseCache('a', { u: 0, pending: 0, failed: 1, items });
     assert.equal(readStored().data.a.u, null);
-    assert.deepEqual(readStored().data.a.states, states);
-    context.saveCourseCache('a', { u: 1, pending: 0, failed: 0, states });
+    assert.deepEqual(readStored().data.a.items, items);
+    context.saveCourseCache('a', { u: 1, pending: 0, failed: 0, items });
     assert.equal(readStored().data.a.u, 1);
 });
 
 test('homework synchronization shares pending and completed item snapshots', () => {
     const { context, readStored } = cacheContext();
     context.syncPortalCount('a', 1, 'https://bb.fixture/area', [
-        { contentId: 'a1', status: 2, extra: null },
-        { contentId: 'a2', status: 5, extra: '96 /100' },
-        { contentId: 'a3', status: 4, ignored: true },
+        { contentId: 'a1', name: '一', link: 'l1', status: 2, extra: null, due: 5e12 },
+        { contentId: 'a2', name: '二', link: 'l2', status: 5, extra: '96 /100', due: 0 },
+        { contentId: 'a3', name: '三', link: 'l3', status: 4, ignored: true },
     ]);
     const cached = readStored().data.a;
     assert.equal(cached.u, 1);
     assert.equal(cached.total, 3);
     assert.equal(cached.ignored, 1);
-    assert.deepEqual(cached.states, { a1: { s: 2, e: null }, a2: { s: 5, e: '96 /100' } });
+    assert.deepEqual(cached.items, [
+        { id: 'a1', name: '一', link: 'l1', due: 5e12, s: 2, e: null },
+        { id: 'a2', name: '二', link: 'l2', due: 0, s: 5, e: '96 /100' },
+        { id: 'a3', name: '三', link: 'l3', due: null, s: 4, e: null },
+    ]);
 });
 
 test('older refresh completion cannot unlock a restored item or count a later ignore', async () => {
@@ -345,7 +377,7 @@ test('older refresh completion cannot unlock a restored item or count a later ig
 });
 
 // Fake rows cover the status decisions; selectors against real markup still need the preview.
-function gradeRow({ name, category = '作业', rowClass = '', activity = '', grade = '-', points = '', history, needsGrading, icon }) {
+function gradeRow({ name, category = '作业', rowClass = '', activity = '', grade = '-', points = '', history, needsGrading, icon, due = null }) {
     const text = value => ({ textContent: value });
     const cell = {
         cloneNode: () => ({ textContent: name, querySelectorAll: () => [] }),
@@ -359,6 +391,7 @@ function gradeRow({ name, category = '作业', rowClass = '', activity = '', gra
     };
     return {
         classList: { contains: value => rowClass.split(' ').includes(value) },
+        getAttribute: name => (name === 'duedate' ? due : null),
         querySelector: selector => {
             assert.ok(selector in nodes, 'unexpected selector ' + selector);
             return nodes[selector];
@@ -371,11 +404,11 @@ test('grade rows map to statuses and leave drafts, manual grades and duplicates 
     const rows = [
         gradeRow({ name: '总计', rowClass: 'calculatedRow' }),
         gradeRow({ name: '期中测验', category: '测试', ...upcoming }),
-        gradeRow({ name: ' 待  交 ', ...upcoming }),
+        gradeRow({ name: ' 待  交 ', due: '1767196740000', ...upcoming }),
         gradeRow({ name: 'English', category: 'Assignment', rowClass: 'upcoming_item_row', activity: 'Not graded' }),
-        gradeRow({ name: '已交', rowClass: 'upcoming_item_row', activity: '已提交', needsGrading: true }),
+        gradeRow({ name: '已交', rowClass: 'upcoming_item_row', activity: '已提交', needsGrading: true, due: '0' }),
         gradeRow({ name: '已评分', rowClass: 'graded_item_row', activity: '已评分', grade: '96.00000', points: '/100', history: true }),
-        gradeRow({ name: '草稿', rowClass: 'upcoming_item_row', activity: '进行中', icon: true }),
+        gradeRow({ name: '草稿', rowClass: 'upcoming_item_row', activity: '进行中', icon: true, due: '1767196740000' }),
         gradeRow({ name: '人工零分', rowClass: 'graded_item_row', activity: '已评分', grade: '0.00000' }),
         gradeRow({ name: '重名', ...upcoming }), gradeRow({ name: '重名', ...upcoming }),
     ];
@@ -385,14 +418,15 @@ test('grade rows map to statuses and leave drafts, manual grades and duplicates 
     });
     const statuses = await context.queryGradeStatuses('a');
     assert.deepEqual(JSON.parse(JSON.stringify([...statuses])), [
-        ['待 交', [2, null]], ['English', [2, null]], ['已交', [1, null]], ['已评分', [5, '96 /100']],
-        ['草稿', null], ['人工零分', null], ['重名', null],
+        ['待 交', [2, null, 1767196740000]], ['English', [2, null, null]], ['已交', [1, null, 0]], ['已评分', [5, '96 /100', null]],
+        ['草稿', [0, null, 1767196740000]], ['人工零分', [0, null, null]], ['重名', null],
     ]);
 });
 
 test('single assignment pages are recognized in Chinese and English', async () => {
     let title;
     const context = contextFor('queryStatus', {
+        readDue: () => 7,
         fetchWithRetry: async () => 'page',
         DOMParser: class {
             parseFromString() { return { getElementById: id => (id === 'pageTitleText' ? { textContent: title } : null) }; }
@@ -401,8 +435,144 @@ test('single assignment pages are recognized in Chinese and English', async () =
     for (const [text, status] of [['上载作业: 一', 2], ['Upload Assignment: 1', 2], ['复查提交历史记录: 一', 1],
         ['Review Submission History: 1', 1], ['其他页面', 3]]) {
         title = text;
-        assert.equal((await context.queryStatus('x'))[0], status, text);
+        const result = await context.queryStatus('x');
+        assert.equal(result[0], status, text);
+        assert.equal(result[2], status === 3 ? null : 7, text);
     }
+});
+
+// 标签后面紧跟内容，两种页面的结构只差外层容器。
+function duePage(boxId, label, value) {
+    const node = { textContent: label, nextElementSibling: value === undefined ? null : { textContent: value } };
+    return { getElementById: id => (id === boxId ? { querySelectorAll: () => (label ? [node] : []) } : null) };
+}
+
+test('single assignment pages give a time, an explicit absence or unknown', () => {
+    const context = contextFor('dayStart');
+    vm.runInContext(timeSource.replace(extractFunction('dayStart'), ''), context);
+    const expected = Date.UTC(2027, 0, 10, 15, 59);
+    assert.equal(context.readDue(duePage('metadata', '截止日期', ' 2027年1月10日 星期日\n 下午11:59 ')), expected);
+    assert.equal(context.readDue(duePage('assignmentInfo', '截止日期', '2027年1月10日 23:59')), expected);
+    assert.equal(context.parseDue('2027年1月10日 上午12:05'), Date.UTC(2027, 0, 9, 16, 5));
+    assert.equal(context.parseDue('2027年1月10日 下午12:05'), Date.UTC(2027, 0, 10, 4, 5));
+    assert.equal(context.readDue(duePage('metadata', '')), 0, 'a page without the label has no due date');
+    assert.equal(context.readDue(duePage('metadata', '截止日期', 'Sunday, January 10')), null, 'unknown formats are not guessed');
+    assert.equal(context.readDue(duePage('other', '截止日期', '2027年1月10日 23:59')), null);
+});
+
+test('batch due dates survive undecided statuses, and unknown differs from not set', async () => {
+    const entries = [entry('a', 'a1', '草稿'), entry('a', 'a2', '不在表中'), entry('a', 'a3', '未设'), entry('a', 'a4', '读不到')];
+    const ignored = entry('a', 'a5', '已忽略');
+    const single = { a1: [2, null, 5], a2: [2, null, 6], a4: [3, null, null] };
+    const context = contextFor('refreshStatuses', {
+        queryGradeStatuses: async () => new Map([['草稿', [0, null, 9]], ['未设', [2, null, 0]], ['已忽略', [2, null, 8]]]),
+        queryStatus: async link => single[new URL(link).searchParams.get('content_id')],
+        markSubmitted: () => {},
+    });
+    const results = {};
+    await context.refreshStatuses(entries, (item, result) => { results[item.contentId] = [...result]; }, [...entries, ignored]);
+    assert.deepEqual(results, { a1: [2, null, 9], a2: [2, null, 6], a3: [2, null, 0], a4: [3, null, null] });
+    assert.equal(ignored.due, 8, 'ignored items are not queried but still get their due date');
+});
+
+const at = text => Date.parse(text + '+08:00');
+
+function timeContext(...names) {
+    const context = vm.createContext({});
+    vm.runInContext(prototypeArrayFrom + timeSource + names.map(name => '\n' + extractFunction(name)).join(''), context);
+    return context;
+}
+
+test('tasks are grouped by Beijing calendar days across a year boundary', () => {
+    const context = timeContext();
+    const now = at('2026-12-22T14:32');
+    const names = { justOver: now, soon: now + 1, today: at('2026-12-22T23:59'), nextYear: at('2027-01-01T00:00'),
+        last: at('2027-01-04T23:59'), after: at('2027-01-05T00:00'), old: at('2026-12-01T00:00'), none: 0, unknown: null };
+    const groups = context.groupTasks(Object.entries(names).map(([name, due]) => ({ name, due })), now);
+    const list = key => [...groups[key]].map(task => task.name);
+    assert.deepEqual(list('upcoming'), ['soon', 'today', 'nextYear', 'last']);
+    assert.deepEqual(list('later'), ['after']);
+    assert.deepEqual(list('overdue'), ['justOver', 'old']);
+    assert.deepEqual(list('undated'), ['none', 'unknown']);
+    assert.equal(context.dayStart(at('2027-01-01T00:00')), at('2027-01-01T00:00'));
+    assert.equal(context.dateParts(at('2027-01-01T00:00')).weekday, 5);
+    assert.equal(context.monthDay(at('2027-01-04T23:59'), now), '1 月 4 日');
+    assert.equal(context.monthDay(at('2025-12-01T00:00'), now), '2025 年 12 月 1 日');
+});
+
+test('remaining time never rounds up and never shows zero minutes', () => {
+    const context = timeContext();
+    const left = ms => [...context.remaining(ms, 0)].join(' ');
+    assert.equal(left(1), '1 分钟');
+    assert.equal(left(59.9 * 6e4), '59 分钟');
+    assert.equal(left(36e5), '1 小时');
+    assert.equal(left(24 * 36e5 - 1), '23 小时');
+    assert.equal(left(24 * 36e5), '1 天');
+    assert.equal(left(47 * 36e5), '1 天');
+});
+
+test('dates do not depend on the time zone of the computer', () => {
+    const saved = process.env.TZ;
+    const read = () => {
+        const context = timeContext();
+        const { month, day, time } = context.dateParts(at('2026-12-31T23:59'));
+        return [new Date(0).getTimezoneOffset(), month, day, time, context.parseDue('2026年12月31日 下午11:59')];
+    };
+    try {
+        for (const [zone, offset] of [['America/Los_Angeles', 480], ['Asia/Shanghai', -480]]) {
+            process.env.TZ = zone;
+            assert.deepEqual(read(), [offset, 12, 31, '23:59', at('2026-12-31T23:59')], zone);
+        }
+    } finally {
+        if (saved === undefined) delete process.env.TZ;
+        else process.env.TZ = saved;
+    }
+});
+
+test('portal heading only claims completion when every course was read', () => {
+    const { portalHeading } = timeContext('portalHeading');
+    const heading = (groups, state) => portalHeading({ upcoming: [], undated: [], later: [], overdue: [], ...groups },
+        { loading: false, failed: false, total: 5, ...state });
+    assert.equal(heading({ upcoming: [1, 2] }, { loading: true, failed: true }), '两周内有 2 项作业待提交');
+    assert.equal(heading({}, { loading: true }), '正在加载作业');
+    assert.equal(heading({ overdue: [1] }), '两周内无待提交作业');
+    assert.equal(heading({ later: [1] }, { failed: true }), '两周内无待提交作业');
+    assert.equal(heading({ undated: [1] }), '两周内无待提交作业');
+    assert.equal(heading({}, { failed: true }), '暂未发现待提交作业');
+    assert.equal(heading({}, { failed: true, allFailed: true, total: 0 }), '作业加载失败');
+    assert.equal(heading({ overdue: [1] }, { failed: true }), '暂未发现待提交作业');
+    assert.equal(heading({}), '作业已全部提交');
+    assert.equal(heading({}, { total: 0 }), '暂无作业');
+});
+
+test('homework heading reports pending work before failures and completion last', () => {
+    const { homeworkHeading } = timeContext('homeworkHeading');
+    const heading = state => homeworkHeading({ unsubmitted: 0, busy: false, failed: 0, folderFailures: 0, total: 3, ignored: 0, ...state });
+    assert.equal(heading({ unsubmitted: 2, busy: true, failed: 1 }), '2 项作业未提交');
+    assert.equal(heading({ busy: true }), '正在加载作业');
+    assert.equal(heading({ failed: 1 }), '1 项作业加载失败');
+    assert.equal(heading({ folderFailures: 1 }), '部分加载失败');
+    assert.equal(heading({ ignored: 1 }), '作业已全部提交');
+    assert.equal(heading({ ignored: 3 }), '暂无未提交的作业');
+    assert.equal(heading({ total: 0 }), '暂无作业');
+});
+
+test('homework states follow the due date and keep unknown times apart from unset ones', () => {
+    const { describeState } = timeContext('describeState');
+    const now = at('2026-12-22T14:32');
+    const show = (status, due, extra = null) => {
+        const { tone, text, before, value, after, when, retry } = describeState({ status, extra, due }, now);
+        return [tone, text || [before, value, after].join(''), when, !!retry];
+    };
+    assert.deepEqual(show(2, at('2026-12-22T23:59')), ['hot', '剩余 9 小时', '12 月 22 日 23:59 截止', false]);
+    assert.deepEqual(show(2, at('2026-12-27T23:59')), ['open', '剩余 5 天', '12 月 27 日 23:59 截止', false]);
+    assert.deepEqual(show(2, now), ['open', '逾期未提交', '12 月 22 日 14:32 截止', false]);
+    assert.deepEqual(show(2, 0), ['open', '未提交', '未设截止时间', false]);
+    assert.deepEqual(show(2, null), ['open', '未提交', '截止时间见作业页面', false]);
+    assert.deepEqual(show(1, null), ['done', '已提交，待评分', '', false]);
+    assert.deepEqual(show(5, 0, '96 /100'), ['score', '96 / 100', '已评分', false]);
+    assert.deepEqual(show(3, null), ['open', '加载失败', '', true]);
+    assert.deepEqual(show(4, 0), ['done', '已忽略', '未设截止时间', false]);
 });
 
 test('filters keep incomplete folders visible and hide complete non-matching ones', () => {
@@ -414,6 +584,17 @@ test('filters keep incomplete folders visible and hide complete non-matching one
     assert.equal(failed.hw.hidden, false);
     assert.equal(done.hw.hidden, true);
     assert.equal(unread.hw.hidden, false);
+    const text = (members, failures) => {
+        const item = row(members, failures);
+        context.renderFolder(item, { matches: () => true }, false);
+        return item.hint.textContent;
+    };
+    assert.equal(text([{ status: 2 }, { status: 1 }]), '1 项未提交');
+    assert.equal(text([{ status: 2 }], 1), '1 项未提交，部分加载失败');
+    assert.equal(text([{ status: 0 }]), '正在加载');
+    assert.equal(text([{ status: 1 }, { status: 4, ignored: true }]), '已全部提交');
+    assert.equal(text([{ status: 4, ignored: true }]), '已忽略');
+    assert.equal(text([]), '暂无作业');
 });
 
 function courseContext(cached, count) {
@@ -430,24 +611,31 @@ function courseContext(cached, count) {
 }
 
 test('rechecking keeps the previous count until the course is complete', async () => {
-    const { context, saved, shown } = courseContext({ u: 3, hw: true, url: 'area' }, async (id, url, onProgress) => {
-        onProgress({ u: 0, hw: true, url, pending: 1 });
-        onProgress({ u: 1, hw: true, url, pending: 1, total: 2 });
-        return { u: 2, hw: true, url, pending: 0, failed: 0, total: 2 };
-    });
+    const items = [{ id: 'a1', s: 2 }, { id: 'a2', s: 1 }, { id: 'a3', s: 2 }, { id: 'a4', s: 2 }];
+    const kept = [];
     const item = { courseId: 'a', a: {}, unsub: 0 };
+    const { context, saved, shown } = courseContext({ u: 3, hw: true, url: 'area', items }, async (id, url, onProgress) => {
+        onProgress({ u: 0, hw: true, url, pending: 1 });
+        onProgress({ u: 1, hw: true, url, pending: 1, total: 2, items: items.slice(0, 2) });
+        kept.push(...item.tasks);
+        return { u: 2, hw: true, url, pending: 0, failed: 0, total: 2, items: items.slice(1) };
+    });
     await context.queryCourse(item);
     assert.deepEqual(shown, [3, 3, 3, 2]);
+    assert.deepEqual(kept.map(task => task.id), ['a1', 'a3', 'a4'], 'the agenda must not shrink while rechecking');
+    assert.deepEqual([...item.tasks].map(task => task.id), ['a3', 'a4']);
     assert.equal(item.stale, false);
     assert.equal(saved.length, 1);
 });
 
 test('failure before reading the list keeps the count and cached homework link', async () => {
-    const cached = { u: 3, hw: true, url: 'area' };
+    const items = [{ id: 'a1', s: 2 }, { id: 'a2', s: 2 }, { id: 'a3', s: 2 }];
+    const cached = { u: 3, hw: true, url: 'area', items };
     const { context, saved } = courseContext(cached, async () => ({ u: 0, hw: true, url: null, failed: 1, expired: true }));
     const item = { courseId: 'a', a: {}, unsub: 0 };
     await context.queryCourse(item);
     assert.equal(item.unsub, 3);
+    assert.equal(item.tasks.length, 3, 'the last known tasks stay in the agenda');
     assert.ok(item.stale && item.expired && item.failed);
     assert.equal(item.a.href, 'area');
     assert.deepEqual(saved, [], 'an unread course must not overwrite its cache');
