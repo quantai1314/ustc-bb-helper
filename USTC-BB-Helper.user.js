@@ -103,10 +103,6 @@
             appearance: none; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 2px;
             background: none; box-shadow: none; color: inherit; font: inherit; text-shadow: none; cursor: pointer;
         }
-        .ustc-bb :is(a, button, summary):focus-visible, .ustc-bb-state button:focus-visible,
-        .ustc-bb-ignore:focus-visible, .ustc-bb-row > .item a:focus-visible {
-            outline: 2px solid var(--ub-ink); outline-offset: 2px; border-radius: 2px;
-        }
         .ustc-bb-num { font-family: var(--ub-num); font-variant-numeric: tabular-nums; }
         .ustc-bb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
         .ustc-bb .ustc-bb-link, .ustc-bb-state .ustc-bb-link { color: var(--ub-ink); text-decoration: underline; text-underline-offset: 3px; }
