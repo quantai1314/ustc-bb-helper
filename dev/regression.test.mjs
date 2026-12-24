@@ -135,6 +135,7 @@ function countContext(refreshStatuses, fixtures, ignored = []) {
     const requests = [];
     class FixtureDOMParser {
         parseFromString(page) {
+            if (page?.doc) return page.doc;
             const links = page.frames || page;
             const anchors = links.map(item => ({ textContent: item.name, getAttribute: () => item.link }));
             const list = { children: anchors.map(a => ({ querySelector: () => a })) };
@@ -156,7 +157,7 @@ function countContext(refreshStatuses, fixtures, ignored = []) {
         getIgnored: () => ignored,
         refreshStatuses,
     });
-    for (const name of ['toItems', 'isListPath', 'contentList', 'folderKey', 'readItems', 'loadItems', 'scanHomework']) {
+    for (const name of ['toItems', 'isListPath', 'contentList', 'isEmptyListPage', 'folderKey', 'readItems', 'loadItems', 'scanHomework']) {
         vm.runInContext(extractFunction(name), context);
     }
     return context;
@@ -208,6 +209,70 @@ test('failed and unrecognized folders remain incomplete while empty folders are 
     const incomplete = await context.countUnsubmitted('a', root.link, () => {});
     assert.equal(incomplete.total, 0);
     assert.equal(incomplete.failed, 1);
+});
+
+function emptyPageDoc({ title = '编程作业', hasContainer = true, noItems = false, containerText = '',
+    hiddenText = '', hasInteractive = false, hasError = false, hasChrome = true, contentNoItems = false } = {}) {
+    const container = hasContainer ? {
+        matches: selector => noItems && selector.includes('.noItems'),
+        querySelector: selector => {
+            if (selector.includes('.noItems')) return noItems ? {} : null;
+            if (selector.includes('a[href]')) return hasInteractive ? {} : null;
+            return null;
+        },
+        cloneNode() {
+            let text = containerText + hiddenText;
+            return {
+                get textContent() { return text; },
+                querySelector: selector => (selector.includes('a[href]') && hasInteractive ? {} : null),
+                querySelectorAll: selector => (selector.includes('.hideoff') ? [{ remove() { text = containerText; } }] : []),
+            };
+        },
+    } : null;
+    return {
+        doc: {
+            querySelector: selector => {
+                if (selector.includes('.receipt.bad')) return hasError ? {} : null;
+                if (selector === '#pageTitleText') return title === null ? null : { textContent: title };
+                if (selector === '#containerdiv') return container;
+                if (selector.includes('#content .noItems')) return contentNoItems ? {} : null;
+                if (selector.includes('#courseMenuPalette')) return hasChrome ? {} : null;
+                return null;
+            },
+            querySelectorAll: () => [],
+        },
+    };
+}
+
+test('empty Blackboard folders without contentList succeed while error or unknown pages fail', async () => {
+    const root = folder('root');
+    const noItemsFolder = folder('no-items');
+    const blankFolder = folder('blank');
+    const textFolder = folder('text');
+    const errorTitleFolder = folder('err-title');
+    const errorReceiptFolder = folder('err-receipt');
+    const unknownTextFolder = folder('unknown-text');
+    const interactiveFolder = folder('interactive');
+    const namedErrorFolder = folder('error-handling');
+    const pages = new Map([
+        [root.link, [noItemsFolder, blankFolder, textFolder, namedErrorFolder, entry('a', 'a1', '第一项')]],
+        [noItemsFolder.link, emptyPageDoc({ noItems: true })],
+        [blankFolder.link, emptyPageDoc({ containerText: '   ', hiddenText: '内容' })],
+        [textFolder.link, emptyPageDoc({ containerText: '看起来此处没有任何内容。请联系您的教师以添加内容。' })],
+        [namedErrorFolder.link, emptyPageDoc({ title: 'Error Handling', noItems: true })],
+        [errorTitleFolder.link, emptyPageDoc({ title: '错误', noItems: true })],
+        [errorReceiptFolder.link, emptyPageDoc({ hasError: true, noItems: true })],
+        [unknownTextFolder.link, emptyPageDoc({ containerText: '发生未知异常，请稍后重试' })],
+        [interactiveFolder.link, emptyPageDoc({ containerText: '', hasInteractive: true })],
+    ]);
+    const context = countContext(async (items, callback) => callback(items[0], [1, null]), pages);
+    const result = await context.countUnsubmitted('a', root.link, () => {});
+    assert.equal(result.total, 1);
+    assert.equal(result.u, 0);
+    assert.equal(result.failed, 0);
+    for (const bad of [errorTitleFolder, errorReceiptFolder, unknownTextFolder, interactiveFolder]) {
+        assert.equal(await context.loadItems(bad.link, 'a'), null, bad.name + ' must remain failed');
+    }
 });
 
 test('partial results retain known count and failure instead of complete zero', async () => {

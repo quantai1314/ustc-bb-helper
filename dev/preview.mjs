@@ -194,7 +194,11 @@ function homework(course, baseline, folderId) {
     const rows = indices.map(index => `<li id="content${index + 1}" class="clearfix read"><img class="item_icon" src="${itemIcon}" alt=""><div class="item clearfix"><h3><span class="reorder editmode hideme"><span>移动</span></span><a href="${assignmentUrl(course.id, index)}"><span>${esc(homeworkTitle(course, index))}</span></a></h3></div><div class="details"><div class="vtbegenerated"><p>请阅读课程讲义，按作业说明完成并上传解答文件。</p>${course.id === '_101_1' && index === 1 ? rich : ''}<p>附件：<a href="#instructions">作业说明.pdf</a> · 支持 PDF 格式</p></div></div><div class="moduleSample"></div></li>`).join('');
     const resource = `<li id="course-resource" class="clearfix read"><img class="item_icon" src="${itemIcon}" alt=""><div class="item clearfix"><h3><a href="#course-resource"><span>课程资料 · 作业规范与参考资料</span></a></h3></div><div class="details"><div class="vtbegenerated"><p>这是普通课程资料，不是作业；切换作业状态筛选时应始终保留。</p></div></div></li>`;
     const back = title === '作业区' ? '' : ` / <a href="${listUrl(course.id)}">作业区</a>`;
-    return shell(title, `<p id="crumb"><a href="${portalPath}">我的主页</a> / ${esc(course.title)}${back}</p><h1 id="pageTitleText"><span>${title}</span></h1><div class="container" id="containerdiv"><ul id="content_listContainer" class="contentList">${children}${rows}${folder ? '' : resource}</ul></div>`, baseline, false, course.id, folderId);
+    const itemsHtml = `${children}${rows}${!folder && rows ? resource : ''}`;
+    const body = itemsHtml
+        ? `<ul id="content_listContainer" class="contentList">${itemsHtml}</ul>`
+        : '<div class="noItems container-empty">没有要显示的内容。</div>';
+    return shell(title, `<p id="crumb"><a href="${portalPath}">我的主页</a> / ${esc(course.title)}${back}</p><h1 id="pageTitleText"><span>${title}</span></h1><div class="container" id="containerdiv">${body}</div>`, baseline, false, course.id, folderId);
 }
 
 function grades(course) {

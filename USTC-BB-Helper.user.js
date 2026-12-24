@@ -3,7 +3,7 @@
 // @name:zh-CN   USTC BB 助手
 // @license      gpl-3.0
 // @namespace    ustc-bb-helper
-// @version      1.6.0
+// @version      1.6.1
 // @description  Enhancements for USTC Blackboard: a two-week calendar and an agenda of unsubmitted homework sorted by due time, remaining time and submission status for every assignment, filters and ignore controls, direct links from courses to homework, personalized color theme on all pages, auto login and off-campus authentication. Based on PRO's USTC Helper (GPL-3.0), no external dependencies.
 // @description:zh-CN  为中科大 bb 网络教学平台增强：主页以两周日历和日程显示未提交的作业，按截止时间排列；作业区显示每项作业的剩余时间和提交状态，支持筛选和忽略；点击课程直达作业区；主页个性化主题颜色全站生效；自动登录及校外认证。基于 PRO 的 USTC Helper (GPL-3.0) bb 模块修复而来，无任何外部依赖。
 // @match        https://www.bb.ustc.edu.cn/*
@@ -610,7 +610,32 @@
     }
 
     function contentList(doc) {
-        return doc.querySelector('#content_listContainer, #contentList, .contentList');
+        return doc.querySelector('#content_listContainer, #contentList, .contentList, .contentListPlain');
+    }
+
+    // BB 在空目录中通常不输出 contentList，而是留空 #containerdiv 或放置 .noItems 占位块；
+    // 仍须排除登录页、报错页和含其他内容的未知页面，避免把加载失败误判为空目录。
+    function isEmptyListPage(doc) {
+        if (doc.querySelector('#login, form[action*="login"], .receipt.bad, #badMsg1, #inlineReceipt_bad, #error_detail')) {
+            return false;
+        }
+        const title = doc.querySelector('#pageTitleText')?.textContent?.trim() || '';
+        if (/^(?:错误|拒绝访问|无法访问|Error|Access Denied)(?:$|\s*[:：])/i.test(title)) return false;
+        const container = doc.querySelector('#containerdiv');
+        if (!container) return !!doc.querySelector('#content .noItems, #content .container-empty');
+        if (container.matches?.('.noItems, .container-empty') || container.querySelector?.('.noItems, .container-empty')) {
+            return true;
+        }
+        if (!doc.querySelector('#pageTitleText, #courseMenuPalette, #breadcrumbs, #crumb, .breadcrumbs')) {
+            return false;
+        }
+        const clone = container.cloneNode ? container.cloneNode(true) : container;
+        clone.querySelectorAll?.('script, style, .hideoff, .hideme').forEach(node => node.remove());
+        if (clone.querySelector?.('a[href], ul, ol, table, iframe, frame, button, input:not([type="hidden"]), select, textarea')) {
+            return false;
+        }
+        const text = normalizeName(clone.textContent || '');
+        return !text || /^(?:(?:看起来|似乎).{0,6}没有任何内容|没有(?:可|要)显示的(?:内容|项目)|无(?:可|要)显示的(?:内容|项目)|未找到(?:任何)?(?:内容|项目)|(?:该|此)?文件夹为空|暂无内容|目前没有内容|现在可以添加内容|It'?s time to add content|It looks like there'?s nothing here|Nothing to display|No (?:content|items)|There (?:is no content|are no items)|This folder is empty)/i.test(text);
     }
 
     // 同一目录的普通版和编辑版共用一个键。wrapper 和内层列表可能共用 content_id。
@@ -648,9 +673,10 @@
         if (doc.querySelector('#login, form[action*="login"]')) return null;
         const list = contentList(doc);
         if (list) return readItems(list, url, courseId);
-        // 未识别到列表或内容框架时保留失败标记，不能按空目录处理。
+        // 未识别到列表、内容框架或空目录时保留失败标记，不能按空目录处理。
         const frames = readItems(doc, url, courseId, true);
-        return frames.length ? frames : null;
+        if (frames.length) return frames;
+        return isEmptyListPage(doc) ? [] : null;
     }
 
     // 先按层读取目录，再按可达关系汇总。共享目录只请求一次，但每个入口都能显示其状态。
@@ -826,8 +852,8 @@
         const url = new URL(location.href);
         const courseId = url.searchParams.get('course_id');
         const hwList = contentList(document);
-        if (!courseId || !hwList) return;
-        const rows = readItems(hwList, url, courseId);
+        if (!courseId || (!hwList && !isEmptyListPage(document))) return;
+        const rows = hwList ? readItems(hwList, url, courseId) : [];
         const title = document.getElementById('pageTitleText');
         const snapshot = readCourseCache()[courseId];
         const folders = rows.filter(row => row.folder);
