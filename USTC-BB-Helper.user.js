@@ -145,8 +145,8 @@
         .ustc-bb-agenda > .ustc-bb-first { padding-top: 11px; border-top: 1px solid var(--ub-line); }
         .ustc-bb-agenda > .ustc-bb-first:first-child { border-top: 0; }
         .ustc-bb-date { display: flex; align-items: baseline; gap: 5px; color: var(--ub-sub); line-height: 24px; white-space: nowrap; }
-        .ustc-bb-date .ustc-bb-num { color: var(--ub-ink); font-size: 23px; font-weight: 700; line-height: 1; }
-        .ustc-bb-fold .ustc-bb-date .ustc-bb-num { font-size: 17px; line-height: 28px; }
+        .ustc-bb-date .ustc-bb-num { min-width: 2ch; color: var(--ub-ink); font-size: 23px; font-weight: 700; line-height: 1; text-align: right; }
+        .ustc-bb-fold .ustc-bb-date .ustc-bb-num { min-width: 0; font-size: 17px; line-height: 28px; text-align: left; }
         .ustc-bb-task { color: var(--ub-sub); overflow-wrap: anywhere; }
         .ustc-bb-task a { display: block; font-size: 15px; font-weight: 700; line-height: 24px; }
         .ustc-bb-left { color: var(--ub-sub); text-align: right; white-space: nowrap; }
@@ -186,7 +186,7 @@
             .ustc-bb-ruler { grid-template-columns: repeat(7, minmax(0, 1fr)); }
             .ustc-bb-ruler > .ustc-bb-monday { box-shadow: none; }
             .ustc-bb .ustc-bb-day { min-height: 66px; }
-            .ustc-bb-agenda > li { grid-template-columns: 50px minmax(0, 1fr); }
+            .ustc-bb-agenda > li { grid-template-columns: 58px minmax(0, 1fr); }
             .ustc-bb-agenda .ustc-bb-left { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; text-align: left; }
             .ustc-bb .ustc-bb-courses { grid-template-columns: minmax(0, 1fr); }
         }
@@ -1212,7 +1212,7 @@
 
         function timeLeft(task, now) {
             const [value, unit] = remaining(task.due, now);
-            return [el('strong', '', '剩余 ', num(value), ` ${unit}`), `${dateParts(task.due).time} 截止`];
+            return [el('strong', '', num(value), ` ${unit}后`), `${dateParts(task.due).time} 截止`];
         }
 
         function renderRuler(upcoming, now) {
