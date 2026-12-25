@@ -705,3 +705,37 @@ test('failure before reading the list keeps the count and cached homework link',
     assert.equal(item.a.href, 'area');
     assert.deepEqual(saved, [], 'an unread course must not overwrite its cache');
 });
+
+test('assignment attempts are read by exact contentId and mapped cleanly', async () => {
+    const responses = new Map([
+        ['a/c0', JSON.stringify({ results: [{ contentId: 'c0', grading: { attemptsAllowed: 0, scoringModel: 'Last' } }] })],
+        ['a/c1', JSON.stringify({ results: [{ contentId: 'c1', grading: { attemptsAllowed: 1, scoringModel: 'Highest' } }] })],
+        ['a/c2', JSON.stringify({ results: [{ contentId: 'c2', grading: { attemptsAllowed: 2, scoringModel: 'Highest' } }] })],
+        ['a/c3', JSON.stringify({ results: [{ contentId: 'c3', grading: { attemptsAllowed: 3, scoringModel: 'First' } }] })],
+        ['a/other', JSON.stringify({ results: [{ contentId: 'c999', grading: { attemptsAllowed: 3, scoringModel: 'Average' } }] })],
+        ['a/bad', 'not-json'],
+        ['a/fail', null],
+    ]);
+    const scoringModels = source.match(/^    const SCORING_MODELS = \{[\s\S]*?\n    \};$/m)?.[0];
+    assert.ok(scoringModels, 'SCORING_MODELS must exist');
+    const context = vm.createContext({
+        URL,
+        encodeURIComponent,
+        fetchWithRetry: async url => {
+            const match = /courses\/([^/]+)\/gradebook\/columns\?contentId=([^&]+)/.exec(url);
+            assert.ok(match, 'unexpected URL ' + url);
+            return responses.get(`${match[1]}/${match[2]}`) ?? null;
+        },
+    });
+    vm.runInContext(`${prototypeArrayFrom}\n${scoringModels}\n${extractFunction('describeAttempts')}\n${extractFunction('queryAssignmentAttempts')}`, context);
+    assert.deepEqual(JSON.parse(JSON.stringify(await context.queryAssignmentAttempts('a', 'c0'))), { label: '不限次', sub: '' });
+    assert.deepEqual(JSON.parse(JSON.stringify(await context.queryAssignmentAttempts('a', 'c1'))), { label: '仅 1 次', sub: '' });
+    assert.deepEqual(JSON.parse(JSON.stringify(await context.queryAssignmentAttempts('a', 'c2'))), { label: '最多 2 次', sub: '按最高分计分' });
+    assert.deepEqual(JSON.parse(JSON.stringify(await context.queryAssignmentAttempts('a', 'c3'))), { label: '最多 3 次', sub: '按第一次评分计分' });
+    assert.equal(await context.queryAssignmentAttempts('a', 'other'), null, 'must never match a different contentId');
+    assert.equal(await context.queryAssignmentAttempts('a', 'bad'), null);
+    assert.equal(await context.queryAssignmentAttempts('a', 'fail'), null);
+    assert.equal(await context.queryAssignmentAttempts('', 'c0'), null);
+    assert.equal(context.describeAttempts({ attemptsAllowed: -1 }), null);
+    assert.equal(context.describeAttempts({ attemptsAllowed: null }), null);
+});

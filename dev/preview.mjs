@@ -123,6 +123,11 @@ const baseCss = `
     .contentList .details { overflow: visible !important; height: auto !important; max-height: none !important; padding-left: 60px; }
     .moduleSample, .reorder.editmode.hideme { display: none; }
     .details p { margin: 4px 0; } .details td, .details th { border: 1px solid #ccc; padding: 4px 10px; white-space: nowrap; }
+    #metadata .metaWrapper { display: table; margin: 12px 0; }
+    #metadata .metaSection { display: table-cell; padding: 9px 18px; border-right: 1px solid #ddd; vertical-align: top; }
+    #metadata .metaLabel { padding-bottom: 6px; color: #777; font-size: 12.8px; }
+    #metadata .metaField { color: #111; font-size: 14.4px; }
+    #metadata .metaSubInfo { display: block; color: #777; font-size: 12.8px; }
     @media (max-width: 650px) { .portal-grid, .portal-grid.portal-compact { grid-template-columns: minmax(0, 1fr); } main { padding: 16px 12px; } header { padding: 14px 16px; } header span { display: block; margin: 0; } nav { padding: 10px 16px; } }
 `;
 
@@ -248,6 +253,29 @@ const server = http.createServer(async (request, response) => {
             send(200, await readFile(scriptFile), 'text/javascript; charset=utf-8');
         } else if (url.pathname === portalPath) {
             send(200, portal(url.searchParams.has('baseline'), url.searchParams.get('compact') === '1'));
+        } else if (/^\/learn\/api\/public\/v2\/courses\/([^/]+)\/gradebook\/columns$/.test(url.pathname)) {
+            const courseId = decodeURIComponent(RegExp.$1);
+            const course = courses.find(item => item.id === courseId);
+            if (!course) return send(404, JSON.stringify({ status: 404 }), 'application/json; charset=utf-8');
+            const filterContentId = url.searchParams.get('contentId');
+            const attemptsCycle = [0, 1, 2, 3, 0, 1];
+            const results = (course.states || []).map((_state, index) => {
+                const contentId = `${course.id}_hw${index + 1}`;
+                const due = dueOf(course, index);
+                return {
+                    id: `${course.id}_col${index + 1}`,
+                    name: homeworkTitle(course, index),
+                    contentId,
+                    score: { possible: 100 },
+                    grading: {
+                        type: 'Attempts',
+                        ...(due ? { due: new Date(due).toISOString() } : {}),
+                        attemptsAllowed: attemptsCycle[index % attemptsCycle.length],
+                        scoringModel: index % 2 ? 'Highest' : 'Last',
+                    },
+                };
+            }).filter(col => !filterContentId || col.contentId === filterContentId);
+            send(200, JSON.stringify({ results }), 'application/json; charset=utf-8');
         } else {
             const course = courses.find(item => item.id === (url.searchParams.get('course_id') || url.searchParams.get('id')));
             if (!course) return send(404, 'Unknown fixture course');
@@ -277,10 +305,33 @@ const server = http.createServer(async (request, response) => {
                 const dueLabel = due === 0 ? '' : '截止日期';
                 const dueValue = due ? dueText(due) : 'Sunday, January 10, 2027 11:59 PM';
                 const info = state === 'pending'
-                    ? `<div id="metadata"><div class="metaSection">${dueLabel && `<div class="metaLabel">${dueLabel}</div><div class="metaField"> ${dueValue} </div>`}</div></div>`
+                    ? `<div id="metadata"><div class="metaWrapper clearfix">${dueLabel ? `<div class="metaSection"><div class="metaLabel">${dueLabel}</div><div class="metaField">${dueValue}</div></div>` : ''}<div class="metaSection"><div class="metaLabel">满分</div><div class="metaField">100</div></div></div></div>`
                     : `<div id="assignmentInfo">${dueLabel && `<h3>${dueLabel}</h3><p>${dueValue}</p>`}</div>`;
                 send(200, shell(title, `<h1 id="pageTitleText">${title}</h1><section class="container"><h2>${esc(homeworkTitle(course, index))}</h2><p>这是本地模拟作业页面。</p>${info}${grade}<p><a href="${listUrl(course.id)}">返回作业区</a></p></section>`));
-            } else {
+            } else if (/^\/learn\/api\/public\/v2\/courses\/([^/]+)\/gradebook\/columns$/.test(url.pathname)) {
+            const courseId = decodeURIComponent(RegExp.$1);
+            const course = courses.find(item => item.id === courseId);
+            if (!course) return send(404, JSON.stringify({ status: 404 }), 'application/json; charset=utf-8');
+            const filterContentId = url.searchParams.get('contentId');
+            const attemptsCycle = [0, 1, 2, 3, 0, 1];
+            const results = (course.states || []).map((_state, index) => {
+                const contentId = `${course.id}_hw${index + 1}`;
+                const due = dueOf(course, index);
+                return {
+                    id: `${course.id}_col${index + 1}`,
+                    name: homeworkTitle(course, index),
+                    contentId,
+                    score: { possible: 100 },
+                    grading: {
+                        type: 'Attempts',
+                        ...(due ? { due: new Date(due).toISOString() } : {}),
+                        attemptsAllowed: attemptsCycle[index % attemptsCycle.length],
+                        scoringModel: index % 2 ? 'Highest' : 'Last',
+                    },
+                };
+            }).filter(col => !filterContentId || col.contentId === filterContentId);
+            send(200, JSON.stringify({ results }), 'application/json; charset=utf-8');
+        } else {
                 send(404, 'Not found');
             }
         }

@@ -3,7 +3,7 @@
 // @name:zh-CN   USTC BB 助手
 // @license      gpl-3.0
 // @namespace    ustc-bb-helper
-// @version      1.6.1
+// @version      1.7.0
 // @description  Enhancements for USTC Blackboard: a two-week calendar and an agenda of unsubmitted homework sorted by due time, remaining time and submission status for every assignment, filters and ignore controls, direct links from courses to homework, personalized color theme on all pages, auto login and off-campus authentication. Based on PRO's USTC Helper (GPL-3.0), no external dependencies.
 // @description:zh-CN  为中科大 bb 网络教学平台增强：主页以两周日历和日程显示未提交的作业，按截止时间排列；作业区显示每项作业的剩余时间和提交状态，支持筛选和忽略；点击课程直达作业区；主页个性化主题颜色全站生效；自动登录及校外认证。基于 PRO 的 USTC Helper (GPL-3.0) bb 模块修复而来，无任何外部依赖。
 // @match        https://www.bb.ustc.edu.cn/*
@@ -1455,12 +1455,61 @@
         renderAgenda(true);
     }
 
+    // Last 为 BB 默认项，不额外显示；仅在教师改为非默认计分方式时提示。
+    const SCORING_MODELS = {
+        Highest: '按最高分计分',
+        Lowest: '按最低分计分',
+        First: '按第一次评分计分',
+        Average: '按平均分计分',
+    };
+
+    function describeAttempts(grading) {
+        const allowed = grading?.attemptsAllowed;
+        if (!Number.isInteger(allowed) || allowed < 0) return null;
+        const label = allowed === 0 ? '不限次' : allowed === 1 ? '仅 1 次' : `最多 ${allowed} 次`;
+        const sub = allowed === 1 ? '' : (SCORING_MODELS[grading.scoringModel] || '');
+        return { label, sub };
+    }
+
+    async function queryAssignmentAttempts(courseId, contentId) {
+        if (!courseId || !contentId) return null;
+        const url = `/learn/api/public/v2/courses/${encodeURIComponent(courseId)}/gradebook/columns?contentId=${encodeURIComponent(contentId)}`;
+        const text = await fetchWithRetry(url);
+        if (text === null) return null;
+        try {
+            const data = JSON.parse(text);
+            const results = Array.isArray(data?.results) ? data.results : [];
+            const column = results.find(item => item?.contentId === contentId);
+            return describeAttempts(column?.grading);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    async function initAssignment() {
+        const params = new URLSearchParams(location.search);
+        const courseId = params.get('course_id') || document.getElementById('course_id')?.value;
+        const contentId = params.get('content_id') || document.getElementById('content_id')?.value;
+        // 查看/提交作业后状态可能变化，使主页缓存中该课程的数目失效
+        if (courseId) invalidatePortal(courseId);
+        if (contentId) markSubmitted(contentId, false);
+        const wrapper = document.querySelector('#metadata .metaWrapper');
+        const infoBox = !wrapper && document.getElementById('assignmentInfo');
+        if (!wrapper && !infoBox) return;
+        const info = await queryAssignmentAttempts(courseId, contentId);
+        if (!info) return;
+        if (wrapper) {
+            const label = el('div', 'metaLabel', '允许提交次数');
+            label.id = 'ustc-bb-attempts-label';
+            const field = el('div', 'metaField', info.label, info.sub ? el('span', 'metaSubInfo', info.sub) : null);
+            field.setAttribute('aria-describedby', label.id);
+            wrapper.append(el('div', 'metaSection ustc-bb-attempts', label, field));
+        } else if (infoBox) {
+            infoBox.append(el('h3', '', '允许提交次数'), el('p', '', info.sub ? `${info.label}（${info.sub}）` : info.label));
+        }
+    }
+
     if (isContentList) initHwList();
     else if (isPortal) initPortal();
-    else {
-        // 查看/提交作业后状态可能变化，使主页缓存中该课程的数目失效
-        const cid = new URLSearchParams(location.search).get('course_id');
-        if (cid) invalidatePortal(cid);
-        if (isAssignment) markSubmitted(new URLSearchParams(location.search).get('content_id'), false);
-    }
+    else if (isAssignment) initAssignment();
 })();
