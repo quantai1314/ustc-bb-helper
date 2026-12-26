@@ -28,7 +28,7 @@ function extractFunction(name, indent = 4) {
 
 // 日期相关的函数和常量一起取出，按脚本原样执行。
 const timeSource = [...source.matchAll(/^    const (?:HOUR|DAY|BEIJING) = .+;$/gm)].map(match => match[0]).join('\n')
-    + ['dayStart', 'dateParts', 'monthDay', 'remaining', 'groupTasks', 'parseDue', 'readDue'].map(name => '\n' + extractFunction(name)).join('');
+    + ['dayStart', 'dateParts', 'monthDay', 'remaining', 'dueTone', 'groupTasks', 'parseDue', 'readDue'].map(name => '\n' + extractFunction(name)).join('');
 
 function contextFor(name, bindings = {}, indent = 4) {
     const context = vm.createContext({ console, URL, ...bindings });
@@ -622,6 +622,24 @@ test('homework heading reports pending work before failures and completion last'
     assert.equal(heading({ total: 0 }), '暂无作业');
 });
 
+test('dueTone maps remaining time and unset deadlines into four urgency tiers', () => {
+    const context = timeContext();
+    const DAY = 24 * 36e5;
+    const tone = due => context.dueTone(due, 10 * DAY);
+    assert.equal(tone(10 * DAY + 1), 'due-1');
+    assert.equal(tone(11 * DAY - 1), 'due-1');
+    assert.equal(tone(11 * DAY), 'due-3');
+    assert.equal(tone(13 * DAY - 1), 'due-3');
+    assert.equal(tone(13 * DAY), 'due-5');
+    assert.equal(tone(15 * DAY - 1), 'due-5');
+    assert.equal(tone(15 * DAY), 'due-far');
+    assert.equal(tone(30 * DAY), 'due-far');
+    assert.equal(tone(0), 'due-far');
+    assert.equal(tone(null), null);
+    assert.equal(tone(10 * DAY), null);
+    assert.equal(tone(9 * DAY), null);
+});
+
 test('homework states follow the due date and keep unknown times apart from unset ones', () => {
     const { describeState } = timeContext('describeState');
     const now = at('2026-12-22T14:32');
@@ -629,10 +647,12 @@ test('homework states follow the due date and keep unknown times apart from unse
         const { tone, text, before, value, after, when, retry } = describeState({ status, extra, due }, now);
         return [tone, text || [before, value, after].join(''), when, !!retry];
     };
-    assert.deepEqual(show(2, at('2026-12-22T23:59')), ['hot', '剩余 9 小时', '12 月 22 日 23:59 截止', false]);
-    assert.deepEqual(show(2, at('2026-12-27T23:59')), ['open', '剩余 5 天', '12 月 27 日 23:59 截止', false]);
+    assert.deepEqual(show(2, at('2026-12-22T23:59')), ['due-1', '剩余 9 小时', '12 月 22 日 23:59 截止', false]);
+    assert.deepEqual(show(2, at('2026-12-24T18:00')), ['due-3', '剩余 2 天', '12 月 24 日 18:00 截止', false]);
+    assert.deepEqual(show(2, at('2026-12-26T20:00')), ['due-5', '剩余 4 天', '12 月 26 日 20:00 截止', false]);
+    assert.deepEqual(show(2, at('2026-12-27T23:59')), ['due-far', '剩余 5 天', '12 月 27 日 23:59 截止', false]);
     assert.deepEqual(show(2, now), ['open', '逾期未提交', '12 月 22 日 14:32 截止', false]);
-    assert.deepEqual(show(2, 0), ['open', '未提交', '未设截止时间', false]);
+    assert.deepEqual(show(2, 0), ['due-far', '未提交', '未设截止时间', false]);
     assert.deepEqual(show(2, null), ['open', '未提交', '截止时间见作业页面', false]);
     assert.deepEqual(show(1, null), ['done', '已提交，待评分', '', false]);
     assert.deepEqual(show(5, 0, '96 /100'), ['score', '96 / 100', '已评分', false]);
