@@ -693,6 +693,24 @@ test('course summary identifies cached counts and distinguishes all failed from 
     assert.deepEqual(summary([{ ...fresh, unsub: 0 }]), { count: 0, courses: 0, stale: 0 });
 });
 
+test('course deadlines select the nearest future task and count overdue work without relying on list order', () => {
+    const { courseDeadlines } = contextFor('courseDeadlines');
+    const next = { due: 101 };
+    const tasks = [{ due: 200 }, { due: null }, { due: 100 }, next, { due: 99 }, { due: 0 }];
+    const result = courseDeadlines({ ready: true, tasks }, 100);
+    assert.equal(result.next, next);
+    assert.equal(result.late, 2);
+    assert.deepEqual({ ...courseDeadlines({ ready: true, tasks }, 200) }, { next: null, late: 4 });
+});
+
+test('cached or loading courses supply no deadline link or overdue count', () => {
+    const { courseDeadlines } = contextFor('courseDeadlines');
+    for (const state of [{ ready: false }, { ready: true, stale: true }]) {
+        const result = courseDeadlines({ ...state, tasks: [{ due: 99 }, { due: 101 }] }, 100);
+        assert.deepEqual({ ...result }, { next: null, late: 0 });
+    }
+});
+
 test('both course views distinguish ignored work, failed checks and completed work', () => {
     const { courseState } = contextFor('courseState');
     const state = props => courseState({ ready: true, hasHw: true, total: 2, ...props });

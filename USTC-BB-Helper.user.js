@@ -3,9 +3,9 @@
 // @name:zh-CN   USTC BB 助手
 // @license      gpl-3.0
 // @namespace    ustc-bb-helper
-// @version      1.7.0
-// @description  Enhancements for USTC Blackboard: a two-week calendar and an agenda of unsubmitted homework sorted by due time, remaining time and submission status for every assignment, filters and ignore controls, direct links from courses to homework, personalized color theme on all pages, auto login and off-campus authentication. Based on PRO's USTC Helper (GPL-3.0), no external dependencies.
-// @description:zh-CN  为中科大 bb 网络教学平台增强：主页以两周日历和日程显示未提交的作业，按截止时间排列；作业区显示每项作业的剩余时间和提交状态，支持筛选和忽略；点击课程直达作业区；主页个性化主题颜色全站生效；自动登录及校外认证。基于 PRO 的 USTC Helper (GPL-3.0) bb 模块修复而来，无任何外部依赖。
+// @version      1.8.0
+// @description  Enhancements for USTC Blackboard: a two-week calendar and an agenda of unsubmitted homework sorted by due time, a course overview with the next deadline and a pending-work filter, remaining time and submission status for every assignment, filters and ignore controls, direct links from courses to homework, personalized color theme on all pages, auto login and off-campus authentication. Based on PRO's USTC Helper (GPL-3.0), no external dependencies.
+// @description:zh-CN  为中科大 bb 网络教学平台增强：主页以两周日历和日程显示未提交的作业，按截止时间排列；课程概览突出最近截止的作业，可筛选待交课程；作业区显示每项作业的剩余时间和提交状态，支持筛选和忽略；点击课程直达作业区；主页个性化主题颜色全站生效；自动登录及校外认证。基于 PRO 的 USTC Helper (GPL-3.0) bb 模块修复而来，无任何外部依赖。
 // @match        https://www.bb.ustc.edu.cn/*
 // @match        https://bb.ustc.edu.cn/*
 // @icon         https://www.bb.ustc.edu.cn/images/ci/icons/favicon.ico
@@ -187,12 +187,67 @@
         .ustc-bb .ustc-bb-fold .ustc-bb-agenda { margin: 0 0 8px; }
 
         /* 课程视图直接使用 BB 课程行，保留原链接、教师提示和重试操作。 */
-        .ustc-bb .ustc-bb-stats { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 12px 0; margin: 0 0 10px; background: var(--ub-wash); border-radius: 6px; }
-        .ustc-bb-stat { display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; }
-        .ustc-bb-stat + .ustc-bb-stat { border-left: 1px solid var(--ub-line); }
-        .ustc-bb-stat dt { font-size: 12px; color: var(--ub-sub); }
-        .ustc-bb-stat dd { margin: 0; color: var(--ub-ink); font-size: 23px; font-weight: 700; line-height: 1.2; }
-        .ustc-bb .ustc-bb-summary-note { margin: 2px 0 10px; color: var(--ub-sub); font-size: 12px; }
+        .ustc-bb .ustc-bb-focus {
+            --paper: #f0f5fa; --sky: #a4c8ed; --mist: #c6def1; --lake: #83b1d6; --far: #bdd2e4;
+            --mid: #90b3d0; --deep: #5b88ae; --pine: #39698a; --near: #244969;
+            position: relative; isolation: isolate; display: grid; align-items: center; overflow: hidden;
+            min-height: 138px; margin: 0; padding: 20px 22px; border-radius: 12px;
+            background: var(--paper); box-shadow: inset 0 0 0 1px #2238580a;
+        }
+        @supports (color: ${tone('red', .5, .1)}) {
+            .ustc-bb .ustc-bb-focus {
+                --paper: ${tone('var(--ub-link)', .97, .009)};
+                --sky: color-mix(in srgb, #a4c8ed, ${tone('var(--ub-link)', .82, .08)});
+                --mist: color-mix(in srgb, #c6def1, ${tone('var(--ub-link)', .89, .04)});
+                --lake: color-mix(in srgb, #83b1d6, ${tone('var(--ub-link)', .74, .09)});
+                --far: color-mix(in srgb, #bdd2e4, ${tone('var(--ub-link)', .85, .04)});
+                --mid: color-mix(in srgb, #90b3d0, ${tone('var(--ub-link)', .73, .07)});
+                --deep: color-mix(in srgb, #5b88ae, ${tone('var(--ub-link)', .60, .08)});
+                --pine: color-mix(in srgb, #39698a, ${tone('var(--ub-link)', .49, .07)});
+                --near: color-mix(in srgb, #244969, ${tone('var(--ub-link)', .39, .065)});
+            }
+        }
+        .ustc-bb-horizon { position: absolute; inset: 0 0 0 auto; width: min(72%,392px); height: 100%; z-index: -1; pointer-events: none; mask-image: linear-gradient(to right,transparent,#000 24%); }
+        .ustc-bb .ustc-bb-focus .ustc-bb-next { display: flex; flex-direction: column; gap: 5px; width: 60%; min-width: 0; text-decoration: none; color: var(--ub-ink); }
+        .ustc-bb-next .ustc-bb-next-time { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--ub-sub); }
+        .ustc-bb-next-time svg { flex: none; }
+        .ustc-bb-next .ustc-bb-next-title { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 20px; color: inherit; letter-spacing: .2px; line-height: 1.42; }
+        .ustc-bb-next-title > span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+        .ustc-bb-next-title svg { flex: none; opacity: .65; }
+        .ustc-bb-next:not([href]) svg { display: none; }
+        .ustc-bb-next .ustc-bb-next-course { font-size: 13px; color: var(--ub-sub); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+        .ustc-bb-next[href]:hover .ustc-bb-next-title { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+        .ustc-bb-next:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+        .ustc-bb .ustc-bb-summary-note { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #83521e; margin: 9px 2px 0; }
+        .ustc-bb .ustc-bb-summary-note svg { flex: none; }
+        .ustc-bb .ustc-bb-index-title { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin: 16px 0 5px; padding-bottom: 8px; border-bottom: 1px solid var(--ub-line); }
+        .ustc-bb .ustc-bb-index-title h3 { font: 700 15px/1.5 var(--ub-text); color: var(--ub-ink); padding: 0; margin: 0; }
+        .ustc-bb .ustc-bb-totals { font-size: 12px; color: var(--ub-sub); }
+        .ustc-bb .ustc-bb-index-title button { margin-left: auto; display: flex; align-items: center; gap: 5px; font: 500 12px/1.6 var(--ub-text); color: var(--ub-sub); padding: 4px 8px; border-radius: 6px; background: var(--ub-wash); }
+        .ustc-bb .ustc-bb-index-title button:hover { background: var(--ub-fill); }
+        .ustc-bb .ustc-bb-index-title button[aria-pressed=true] { background: var(--ub-ink); color: white; }
+        .ustc-bb[data-view="agenda"] :is(.ustc-bb-index-title,.ustc-bb-when), .ustc-bb[data-view="courses"][data-todo="true"] ul.ustc-bb-courses > li.ustc-bb-course:not(.ustc-bb-open) { display: none; }
+        @container (max-width: 420px) {
+            .ustc-bb .ustc-bb-focus { padding: 14px; min-height: 123px; }
+            .ustc-bb .ustc-bb-horizon { width: 78%; }
+            .ustc-bb .ustc-bb-focus .ustc-bb-next { width: 68%; }
+            .ustc-bb-next .ustc-bb-next-title { font-size: 17px; gap: 2px; }
+            .ustc-bb-next .ustc-bb-next-time { font-size: 12px; }
+            .ustc-bb .ustc-bb-index-title { display: grid; grid-template-columns: 1fr auto; gap: 1px 4px; }
+            .ustc-bb .ustc-bb-totals { grid-area: 2/1/3/3; }
+            .ustc-bb .ustc-bb-index-title button { grid-area: 1/2; }
+        }
+        @container (max-width: 310px) {
+            .ustc-bb .ustc-bb-focus { padding: 13px 12px 41px; }
+            .ustc-bb .ustc-bb-focus .ustc-bb-horizon {
+                height: 84px; top: auto; width: 84%;
+                mask-image: linear-gradient(to bottom,transparent,#000 35%),linear-gradient(to right,transparent 8%,#000 55%);
+                mask-composite: intersect;
+            }
+            .ustc-bb .ustc-bb-focus .ustc-bb-next { width: 100%; }
+            .ustc-bb-focus .ustc-bb-next-course { width: 65%; }
+            .ustc-bb-next .ustc-bb-next-time { gap: 4px; }
+        }
 
         /* 主页：课程列表，沿用 BB 自己的行和链接 */
         .ustc-bb .ustc-bb-courses-title { margin: 20px 0 4px; padding: 0; color: var(--ub-ink); font-size: 15px; font-weight: 700; }
@@ -216,14 +271,31 @@
         .ustc-bb[data-view="courses"] .ustc-bb-courses-title { display: none; }
         .ustc-bb[data-view="courses"] ul.ustc-bb-courses { grid-template-columns: minmax(0, 1fr); }
         .ustc-bb[data-view="courses"] ul.ustc-bb-courses > li.ustc-bb-course {
-            display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 8px;
-            padding: 10px 2px; font-size: 14px;
+            display: grid; grid-template-columns: minmax(0,1fr) auto minmax(82px,auto); align-items: center; gap: 2px 12px;
+            padding: 10px 5px; min-height: 45px; border: 0; border-radius: 6px; font-size: 14px;
         }
-        .ustc-bb[data-view="courses"] ul.ustc-bb-courses > li.ustc-bb-course a { white-space: normal; overflow-wrap: anywhere; }
-        .ustc-bb[data-view="courses"] .ustc-bb-course-result { grid-column: 2; grid-row: 1; white-space: nowrap; font-size: 12px; }
-        .ustc-bb[data-view="courses"] .ustc-bb-open .ustc-bb-course-result { background: var(--ub-wash); padding: 3px 8px; border-radius: 4px; font-weight: 600; }
-        .ustc-bb[data-view="courses"] .ustc-bb-course[data-status="done"] .ustc-bb-course-result { color: #227047; }
+        .ustc-bb[data-view="courses"] ul.ustc-bb-courses > li.ustc-bb-course:hover { background: var(--ub-wash); }
+        .ustc-bb[data-view="courses"] ul.ustc-bb-courses > li.ustc-bb-course a {
+            grid-area: 1/1; white-space: normal; overflow-wrap: anywhere; line-height: 1.5;
+            display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+        }
+        .ustc-bb[data-view="courses"] .ustc-bb-when { grid-area: 1/2; color: var(--ub-sub); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; justify-self: end; }
+        .ustc-bb[data-view="courses"] .ustc-bb-when[data-tone="today"] { color: var(--ub-urgent); font-weight: 600; }
+        .ustc-bb[data-view="courses"] .ustc-bb-when[data-tone="late"] { color: var(--ub-near); }
+        .ustc-bb[data-view="courses"] .ustc-bb-course-result { grid-area: 1/3; white-space: nowrap; font-size: 12px; justify-self: end; }
+        .ustc-bb[data-view="courses"] .ustc-bb-open .ustc-bb-course-result { color: var(--ub-ink); min-width: 78px; padding: 3px 7px; text-align: center; border-radius: 5px; background: var(--ub-wash); font-weight: 500; }
+        .ustc-bb[data-view="courses"] .ustc-bb-course[data-status="done"] .ustc-bb-course-result { color: #26725a; }
+        .ustc-bb[data-view="courses"] .ustc-bb-course[data-status="done"] .ustc-bb-course-result::before { content: ""; display: inline-block; width: 8px; height: 4px; transform: translateY(-3px) rotate(-45deg); border: solid currentColor; border-width: 0 0 1.6px 1.6px; margin-right: 6px; }
         .ustc-bb[data-view="courses"] .ustc-bb-course[data-status="error"] .ustc-bb-course-result { color: var(--ub-near); }
+        .ustc-bb[data-view="courses"] .ustc-bb-course:not(.ustc-bb-open) a { grid-column: 1/3 !important; }
+        .ustc-bb[data-view="courses"] .ustc-bb-course[data-status="none"] .ustc-bb-course-result { color: var(--ub-sub); }
+        .ustc-bb[data-view="courses"] .ustc-bb-course.ustc-bb-open + .ustc-bb-course:not(.ustc-bb-open) { margin-top: 5px; border-top: 1px solid var(--ub-line); border-radius: 0; }
+        @container (max-width: 420px) {
+            .ustc-bb[data-view="courses"] ul.ustc-bb-courses > li.ustc-bb-course { grid-template-columns: minmax(0,1fr) auto; gap: 3px 6px; padding: 9px 0; }
+            .ustc-bb[data-view="courses"] .ustc-bb-course-result { grid-area: 1/2; }
+            .ustc-bb[data-view="courses"] .ustc-bb-when { grid-area: 2/1/3/-1; justify-self: start; white-space: normal; }
+            .ustc-bb[data-view="courses"] .ustc-bb-course:not(.ustc-bb-open) a { grid-column: 1 !important; }
+        }
         .ustc-bb[data-view="courses"] .ustc-bb-course-state { display: contents; }
         .ustc-bb-course-note { text-align: left; grid-column: 1 / -1; font-size: 12px; color: var(--ub-sub); }
         .ustc-bb-course-note .ustc-bb-link { margin-left: 8px; }
@@ -1196,6 +1268,90 @@
         return { status: 'done', label: '已全部提交' };
     }
 
+    // 课程的待交数量可以沿用缓存，最近截止只采用本轮已确认的作业。
+    function courseDeadlines({ ready, stale, tasks }, now) {
+        let next = null, late = 0;
+        if (!ready || stale) return { next, late };
+        for (const task of tasks) {
+            if (!task.due) continue;
+            if (task.due <= now) late++;
+            else if (!next || task.due < next.due) next = task;
+        }
+        return { next, late };
+    }
+
+    function outline(d, size = 18) {
+        const ns = 'http://www.w3.org/2000/svg';
+        const icon = document.createElementNS(ns, 'svg');
+        for (const [attr, value] of Object.entries({ viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+            'stroke-width': '1.8', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', width: size, height: size, 'aria-hidden': 'true' })) {
+            icon.setAttribute(attr, value);
+        }
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('d', d);
+        icon.append(path);
+        return icon;
+    }
+
+    // 层叠山脊和水面均为内嵌矢量，随门户主题着色，无图片请求。
+    function horizon() {
+        const ns = 'http://www.w3.org/2000/svg';
+        const scene = document.createElementNS(ns, 'svg');
+        const draw = (type, attrs, parent = scene) => {
+            const node = document.createElementNS(ns, type);
+            for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+            return parent.appendChild(node);
+        };
+        scene.setAttribute('viewBox', '0 0 380 148');
+        scene.setAttribute('preserveAspectRatio', 'none');
+        scene.setAttribute('aria-hidden', 'true');
+        scene.setAttribute('class', 'ustc-bb-horizon');
+        const defs = draw('defs', {});
+        function gradient(id, colors, vertical = true) {
+            const node = draw('linearGradient', {id: 'ub-hz-'+id, x2: vertical ? '0%' : '100%', y2: vertical ? '100%' : '0%'}, defs);
+            for (const [offset, color, opacity = 1] of colors) draw('stop', {offset, 'stop-color': color, 'stop-opacity': opacity}, node);
+            return 'url(#ub-hz-'+id+')';
+        }
+        const sky = gradient('sky', [[0, 'var(--sky)'], [.55, '#fff1da'], [1, 'var(--mist)']]);
+        const lake = gradient('lake', [[0, '#fff7e7'], [.35, 'var(--mist)'], [1, 'var(--lake)']]);
+        const fog = gradient('fog', [[0, 'var(--paper)'], [.25, 'var(--paper)', .95], [.55, 'var(--paper)', .18], [.8, 'var(--paper)', 0]], false);
+        draw('rect', {width: 380, height: 148, fill: sky});
+        draw('circle', {cx: 264, cy: 49, r: 30, fill: '#fff7d9', opacity: .30});
+        draw('circle', {cx: 264, cy: 49, r: 20, fill: '#fff9e5'});
+        let seed = 402;
+        const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+        function ridge(points, fill, floor, roughness) {
+            let d = 'M'+points[0].join(' ');
+            function segment(x, y, u, v, r) {
+                if (u-x < 2) { d += 'L'+u.toFixed(1)+' '+v.toFixed(1); return; }
+                const mid = (x+u)/2, height = (y+v)/2+(random()-.5)*r;
+                segment(x, y, mid, height, r*.61);
+                segment(mid, height, u, v, r*.61);
+            }
+            for (let i = 1;i<points.length;i++) segment(...points[i-1], ...points[i], roughness);
+            draw('path', {d: d+'V'+floor+'H'+points[0][0]+'Z', fill});
+        }
+        ridge([[0, 85], [95, 65], [137, 44], [163, 59], [207, 38], [235, 62], [245, 56], [268, 69], [300, 46], [317, 51], [354, 27], [380, 45]], 'var(--far)', 107, 10);
+        ridge([[0, 95], [86, 74], [114, 81], [170, 56], [201, 74], [216, 70], [244, 84], [287, 61], [307, 66], [346, 44], [380, 55]], 'var(--mid)', 108, 9);
+        ridge([[0, 100], [126, 75], [151, 81], [177, 72], [208, 91], [234, 99], [262, 96], [305, 77], [343, 72], [380, 47]], 'var(--deep)', 107, 7);
+        draw('rect', {x: 0, y: 104, width: 380, height: 44, fill: lake});
+        for (let i = 0;i<70;i++) {
+            const x = 100+random()*280, y = 105+random()*43;
+            draw('path', {d: 'M'+x.toFixed(1)+' '+y.toFixed(1)+'h'+(4+random()*26).toFixed(1), stroke: '#fff9ea', 'stroke-opacity': random()*.7, 'stroke-width': .7});
+        }
+        ridge([[0, 110], [101, 90], [132, 94], [151, 100], [169, 106], [215, 111]], 'var(--deep)', 112, 4);
+        ridge([[265, 111], [299, 101], [326, 93], [359, 69], [380, 66]], 'var(--pine)', 112, 7);
+        ridge([[237, 148], [279, 139], [306, 127], [339, 121], [359, 113], [380, 106]], 'var(--near)', 148, 6);
+        for (let i = 0;i<35;i++) {
+            const x = 305+random()*76;
+            const y = 130-(x-305)*.29, h = (5+random()*21)*(x-280)/90, w = h*.21;
+            draw('path', {d: 'M'+x+' '+(y-h)+'l'+w+' '+(h*.71)+'h-'+w*.5+'l'+w*.9+' '+h*.34+'h-'+w*2.8+'l'+w*.9+' -'+h*.34+'h-'+w*.5+'Z', fill: 'var(--near)'});
+        }
+        draw('path', {d: 'M200 25q4 -1 6 3q1 -4 5 -5 M218 34q3 -1 5 2q1 -3 4 -4 M187 35q3 0 4 2q1 -3 4 -4', stroke: 'var(--deep)', fill: 'none', 'stroke-width': 1.1, 'stroke-linecap': 'round'});
+        draw('rect', {width: 380, height: 148, fill: fog});
+        return scene;
+    }
+
     function initPortal() {
         const h2 = [...document.querySelectorAll('h2')]
             .find(e => e.textContent.includes('当前学期课程'));
@@ -1239,6 +1395,8 @@
                 item.label = `${name}（${code}）`;
                 a.append(el('small', '', code));
             }
+            item.caption = li.appendChild(el('span', 'ustc-bb-when'));
+            item.caption.hidden = true;
             item.state = li.appendChild(el('span', 'ustc-bb-course-state'));
             li.classList.add('ustc-bb-course');
         }
@@ -1267,7 +1425,11 @@
             const byCourse = id === 'courses';
             panel.dataset.view = id;
             agendaView.hidden = byCourse;
-            overviewStats.hidden = !byCourse;
+            focusCard.hidden = !byCourse;
+            if (byCourse) {
+                if (!scene) focusCard.append(scene = horizon());
+                showNext(Date.now());
+            }
             summaryNote.hidden = !byCourse || !summaryNote.textContent;
             // 只移动无作业区的列表，保留折叠状态和所有原有链接。
             (byCourse ? panel : noHomework.node).append(noHomework.list);
@@ -1286,25 +1448,79 @@
         const coursesTitle = el('h4', 'ustc-bb-courses-title', '课程作业');
         const noHomework = createFold('ustc-bb-courses');
 
-        const statUnsub = el('dd', 'ustc-bb-num', '0');
-        const statTodo = el('dd', 'ustc-bb-num', '0');
-        const statTotal = el('dd', 'ustc-bb-num', String(items.length));
-        const overviewStats = el('dl', 'ustc-bb-stats',
-            el('div', 'ustc-bb-stat', el('dt', '', '未提交作业'), statUnsub),
-            el('div', 'ustc-bb-stat', el('dt', '', '待交课程'), statTodo),
-            el('div', 'ustc-bb-stat', el('dt', '', '本学期课程'), statTotal));
-        const summaryNote = el('p', 'ustc-bb-summary-note');
+        const courseTotals = el('span', 'ustc-bb-totals');
+        const focusTime = el('span');
+        const focusTitle = el('span');
+        const focusCourse = el('span', 'ustc-bb-next-course');
+        const next = el('a', 'ustc-bb-next',
+            el('span', 'ustc-bb-next-time', outline('M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 7v5l3 2', 14), focusTime),
+            el('strong', 'ustc-bb-next-title', focusTitle, outline('M5 19L18 6M6 6h12v12', 16)), focusCourse);
+        const focusCard = el('div', 'ustc-bb-focus', next);
+        let scene;
+        const statusText = el('span');
+        const summaryNote = el('p', 'ustc-bb-summary-note',
+            outline('M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6M12 16h.01', 14), statusText);
         summaryNote.setAttribute('role', 'status');
+        const filterText = el('span');
+        const filter = textButton('', null, () => setTodo(panel.dataset.todo !== 'true'));
+        filter.append(outline('M3 5h18M6 12h12M10 19h4', 15), filterText);
+        filter.setAttribute('aria-pressed', 'false');
+        const courseHeader = el('div', 'ustc-bb-index-title', el('h3', '', '本学期课程'), courseTotals, filter);
+        function setTodo(show) {
+            panel.dataset.todo = String(show);
+            filter.setAttribute('aria-pressed', String(show));
+        }
+
+        function showNext(now) {
+            const busy = loading();
+            if (busy && focusCard.getAttribute('aria-busy') === 'true') return;
+            focusCard.setAttribute('aria-busy', String(busy));
+            const today = dayStart(now);
+            const when = due => {
+                const day = ['今天', '明天', '后天'][(dayStart(due) - today) / DAY] || monthDay(due, now);
+                return day + ' ' + dateParts(due).time;
+            };
+            let task, owner;
+            for (const item of items) {
+                const date = item.caption;
+                date.hidden = true;
+                if (busy) continue;
+                const { next: soon, late } = courseDeadlines(item, now);
+                if (!soon && !late) continue;
+                date.hidden = false;
+                date.dataset.tone = soon && soon.due - now < DAY ? 'today' : late ? 'late' : '';
+                date.textContent = [late ? late + ' 项逾期' : '', soon ? when(soon.due) : ''].filter(Boolean).join(' · ');
+                date.title = soon ? '下次截止时间为' + monthDay(soon.due, now) + ' ' + dateParts(soon.due).time : date.textContent;
+                if (soon && (!task || soon.due < task.due)) {
+                    task = soon;
+                    owner = item;
+                }
+            }
+            if (task) {
+                focusTime.textContent = when(task.due) + ' 截止';
+                focusTitle.textContent = task.name;
+                focusCourse.textContent = owner.label;
+                next.href = task.link;
+                next.title = task.name + ' · ' + owner.label;
+            } else {
+                const incomplete = items.some(item => item.failed);
+                focusTime.textContent = '最近截止';
+                focusTitle.textContent = busy ? '正在更新' : incomplete ? '未查到即将截止的作业' : '暂无即将截止的作业';
+                focusCourse.textContent = busy ? '正在读取课程' : incomplete ? '部分课程未能加载' : '可在下方查看各门课程';
+                next.removeAttribute('href');
+                next.removeAttribute('title');
+            }
+        }
 
         const panel = el('section', 'ustc-bb');
         panel.setAttribute('aria-label', '课程作业');
         ul.before(panel);
         ul.classList.add('ustc-bb-courses');
         agendaView.append(head.heading, note, ruler, only, agenda, clear, later.node, overdue.node);
-        panel.append(head.node, agendaView, overviewStats, summaryNote, coursesTitle, ul, noHomework.node);
+        panel.append(head.node, agendaView, focusCard, summaryNote, courseHeader, coursesTitle, ul, noHomework.node);
+        const loading = () => items.some(item => !item.ready);
         setView(viewMode);
 
-        const loading = () => items.some(item => !item.ready);
         // 有上次结果时，更新期间日程和课程顺序都不动，全部加载完再换一次，避免点击时移位。
         const held = () => loading() && items.some(item => typeof item.previousCount === 'number');
 
@@ -1318,13 +1534,15 @@
             note.textContent = `${failed} 门课程加载失败，结果可能不完整`;
 
             const { count, courses, stale } = courseSummary(items);
-            statUnsub.textContent = String(count);
-            statTodo.textContent = String(courses);
+            courseTotals.textContent = items.length + ' 门 · ' + count + ' 项未提交';
+            filterText.textContent = '只看待交 · ' + courses;
+            if (!pending && (!courses || courses === '—')) setTodo(false);
+            filter.disabled = !courses || courses === '—';
             const messages = [];
             if (failed && !expired) messages.push(note.textContent);
             if (stale) messages.push(`含上次结果 ${stale} 项`);
             const message = messages.join(' · ');
-            if (message !== summaryNote.textContent) summaryNote.textContent = message;
+            if (message !== statusText.textContent) statusText.textContent = message;
             summaryNote.hidden = viewMode !== 'courses' || !message;
         }
 
@@ -1384,8 +1602,9 @@
         }
 
         function renderAgenda(force = false) {
-            if (!force && held()) return;
             const now = Date.now();
+            if (viewMode === 'courses') showNext(now);
+            if (!force && held()) return;
             const tasks = items.flatMap(item => item.tasks.map(task => ({ ...task, item })));
             const groups = groupTasks(tasks, now);
             const total = items.reduce((sum, item) => sum + (item.total || 0), 0);
