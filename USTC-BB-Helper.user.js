@@ -104,6 +104,13 @@
             appearance: none; min-width: 0; margin: 0; padding: 0; border: 0; border-radius: 2px;
             background: none; box-shadow: none; color: inherit; font: inherit; text-shadow: none; cursor: pointer;
         }
+        /* BB 的焦点外框会在点击和恢复焦点时出现。键盘导航改用底色提示。 */
+        :is(.ustc-bb, .ustc-bb-assignment) :is(a, button, summary):focus {
+            outline: none !important; box-shadow: none !important;
+        }
+        :is(.ustc-bb, .ustc-bb-assignment) :is(a, button, summary):focus-visible {
+            background-color: var(--ub-fill);
+        }
         .ustc-bb-num { font-family: var(--ub-num); font-variant-numeric: tabular-nums; }
         .ustc-bb-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
         .ustc-bb .ustc-bb-link, .ustc-bb-state .ustc-bb-link { color: var(--ub-ink); text-decoration: underline; text-underline-offset: 3px; }
@@ -139,8 +146,8 @@
         .ustc-bb-bars .ustc-bb-due-5 { background: #d58931; }
         .ustc-bb .ustc-bb-today, .ustc-bb .ustc-bb-today.ustc-bb-has, .ustc-bb .ustc-bb-today:hover { border-radius: 2px; background: var(--ub-ink); color: #fff; }
         .ustc-bb-today .ustc-bb-bars .ustc-bb-due-1 { background: #ff7b6b; }
-        .ustc-bb .ustc-bb-day[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ub-ink); }
-        .ustc-bb .ustc-bb-today[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ub-ink), inset 0 0 0 4px #fff; }
+        .ustc-bb .ustc-bb-day[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ub-ink) !important; }
+        .ustc-bb .ustc-bb-today[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ub-ink), inset 0 0 0 4px #fff !important; }
 
         /* 日程与课程共用更新状态和刷新按钮。 */
         .ustc-bb .ustc-bb-portal-head { border-bottom: 1px solid var(--ub-line); margin-bottom: 12px; }
@@ -217,15 +224,15 @@
         .ustc-bb-next:not([href]) svg { display: none; }
         .ustc-bb-next .ustc-bb-next-course { font-size: 13px; color: var(--ub-sub); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
         .ustc-bb-next[href]:hover .ustc-bb-next-title { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
-        .ustc-bb-next:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
         .ustc-bb .ustc-bb-summary-note { display: flex; gap: 6px; align-items: center; font-size: 12px; color: #83521e; margin: 9px 2px 0; }
         .ustc-bb .ustc-bb-summary-note svg { flex: none; }
         .ustc-bb .ustc-bb-index-title { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin: 16px 0 5px; padding-bottom: 8px; border-bottom: 1px solid var(--ub-line); }
         .ustc-bb .ustc-bb-index-title h3 { font: 700 15px/1.5 var(--ub-text); color: var(--ub-ink); padding: 0; margin: 0; }
         .ustc-bb .ustc-bb-totals { font-size: 12px; color: var(--ub-sub); }
         .ustc-bb .ustc-bb-index-title button { margin-left: auto; display: flex; align-items: center; gap: 5px; font: 500 12px/1.6 var(--ub-text); color: var(--ub-sub); padding: 4px 8px; border-radius: 6px; background: var(--ub-wash); }
-        .ustc-bb .ustc-bb-index-title button:hover { background: var(--ub-fill); }
+        .ustc-bb .ustc-bb-index-title button:is(:hover, :focus-visible) { background: var(--ub-fill); }
         .ustc-bb .ustc-bb-index-title button[aria-pressed=true] { background: var(--ub-ink); color: white; }
+        .ustc-bb .ustc-bb-today:focus-visible, .ustc-bb .ustc-bb-index-title button[aria-pressed=true]:focus-visible { background: var(--ub-bar); }
         .ustc-bb[data-view="agenda"] :is(.ustc-bb-index-title,.ustc-bb-when), .ustc-bb[data-view="courses"][data-todo="true"] ul.ustc-bb-courses > li.ustc-bb-course:not(.ustc-bb-open) { display: none; }
         @container (max-width: 420px) {
             .ustc-bb .ustc-bb-focus { padding: 14px; min-height: 123px; }
