@@ -617,12 +617,12 @@ test('homework heading reports pending work before failures and completion last'
     assert.equal(heading({ busy: true }), '正在加载作业');
     assert.equal(heading({ failed: 1 }), '1 项作业加载失败');
     assert.equal(heading({ folderFailures: 1 }), '部分加载失败');
-    assert.equal(heading({ ignored: 1 }), '作业已全部提交');
+    assert.equal(heading({ ignored: 1 }), '暂无未提交的作业');
     assert.equal(heading({ ignored: 3 }), '暂无未提交的作业');
     assert.equal(heading({ total: 0 }), '暂无作业');
 });
 
-test('dueTone maps remaining time and unset deadlines into four urgency tiers', () => {
+test('dueTone distinguishes four countdown tiers, unset deadlines and unread times', () => {
     const context = timeContext();
     const DAY = 24 * 36e5;
     const tone = due => context.dueTone(due, 10 * DAY);
@@ -634,7 +634,7 @@ test('dueTone maps remaining time and unset deadlines into four urgency tiers', 
     assert.equal(tone(15 * DAY - 1), 'due-5');
     assert.equal(tone(15 * DAY), 'due-far');
     assert.equal(tone(30 * DAY), 'due-far');
-    assert.equal(tone(0), 'due-far');
+    assert.equal(tone(0), 'due-unset');
     assert.equal(tone(null), null);
     assert.equal(tone(10 * DAY), null);
     assert.equal(tone(9 * DAY), null);
@@ -652,7 +652,7 @@ test('homework states follow the due date and keep unknown times apart from unse
     assert.deepEqual(show(2, at('2026-12-26T20:00')), ['due-5', '剩余 4 天', '12 月 26 日 20:00 截止', false]);
     assert.deepEqual(show(2, at('2026-12-27T23:59')), ['due-far', '剩余 5 天', '12 月 27 日 23:59 截止', false]);
     assert.deepEqual(show(2, now), ['open', '逾期未提交', '12 月 22 日 14:32 截止', false]);
-    assert.deepEqual(show(2, 0), ['due-far', '未提交', '未设截止时间', false]);
+    assert.deepEqual(show(2, 0), ['due-unset', '未提交', '未设截止时间', false]);
     assert.deepEqual(show(2, null), ['open', '未提交', '截止时间见作业页面', false]);
     assert.deepEqual(show(1, null), ['done', '已提交，待评分', '', false]);
     assert.deepEqual(show(5, 0, '96 /100'), ['score', '96 / 100', '已评分', false]);
@@ -677,9 +677,30 @@ test('filters keep incomplete folders visible and hide complete non-matching one
     assert.equal(text([{ status: 2 }, { status: 1 }]), '1 项未提交');
     assert.equal(text([{ status: 2 }], 1), '1 项未提交，部分加载失败');
     assert.equal(text([{ status: 0 }]), '正在加载');
-    assert.equal(text([{ status: 1 }, { status: 4, ignored: true }]), '已全部提交');
+    assert.equal(text([{ status: 1 }, { status: 4, ignored: true }]), '无待交');
     assert.equal(text([{ status: 4, ignored: true }]), '已忽略');
     assert.equal(text([]), '暂无作业');
+});
+
+test('course summary identifies cached counts and distinguishes all failed from a verified zero', () => {
+    const { courseSummary } = contextFor('courseSummary');
+    const cached = { ready: true, failed: 1, unsub: 4, stale: true };
+    const fresh = { ready: true, failed: 0, unsub: 2 };
+    const summary = items => ({ ...courseSummary(items) });
+    assert.deepEqual(summary([cached, fresh]), { count: 6, courses: 2, stale: 4 });
+    assert.deepEqual(summary([cached]), { count: 4, courses: 1, stale: 4 });
+    assert.deepEqual(summary([{ ready: true, failed: 1, unsub: 0 }]), { count: '—', courses: '—', stale: 0 });
+    assert.deepEqual(summary([{ ...fresh, unsub: 0 }]), { count: 0, courses: 0, stale: 0 });
+});
+
+test('both course views distinguish ignored work, failed checks and completed work', () => {
+    const { courseState } = contextFor('courseState');
+    const state = props => courseState({ ready: true, hasHw: true, total: 2, ...props });
+    assert.equal(state({ ignored: 1 }).label, '无待交');
+    assert.equal(state({ ignored: 2 }).label, '已忽略');
+    assert.equal(state({ ignored: 0 }).label, '已全部提交');
+    assert.equal(state({ failed: 1, ignored: 1 }).retry, true);
+    assert.equal(state({ unsub: 2, stale: true, failed: 1 }).detail, '上次结果');
 });
 
 function courseContext(cached, count) {
