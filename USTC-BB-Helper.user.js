@@ -73,7 +73,12 @@
     css.textContent = `
         :root {
             --ub-ink: #2c3850; --ub-sub: #4d5a72; --ub-bar: #4b5a79;
-            --ub-line: #dce2e9; --ub-wash: #f3f6fa; --ub-fill: #d8dfea; --ub-hot: #c2321b;
+            --ub-line: #dce2e9; --ub-wash: #f3f6fa; --ub-fill: #d8dfea;
+            --ub-due-1-bg: #991b1b; --ub-due-1-fg: #fff; --ub-due-1-sub: #fee2e2;
+            --ub-due-3-bg: #d42e24; --ub-due-3-fg: #fff; --ub-due-3-sub: #fff5f4;
+            --ub-due-5-bg: #ffa85c; --ub-due-5-fg: #451800; --ub-due-5-sub: #662600;
+            --ub-due-far-bg: #fef08a; --ub-due-far-fg: #4d3500; --ub-due-far-sub: #6b4c00;
+            --ub-due-1-bar: #991b1b; --ub-due-3-bar: #d42e24; --ub-due-5-bar: #f28524; --ub-due-far-bar: #e5b000;
             --ub-num: Bahnschrift, "DIN Alternate", "Avenir Next", "Segoe UI", sans-serif;
             --ub-text: "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
         }
@@ -132,36 +137,82 @@
         .ustc-bb .ustc-bb-has:hover, .ustc-bb .ustc-bb-lit { background: var(--ub-fill); }
         .ustc-bb-bars { display: grid; gap: 3px; margin-top: auto; }
         .ustc-bb-bars i { width: 18px; height: 4px; background: var(--ub-bar); }
-        .ustc-bb-bars .ustc-bb-hot { background: var(--ub-hot); }
+        .ustc-bb-bars .ustc-bb-due-1 { background: var(--ub-due-1-bar); }
+        .ustc-bb-bars .ustc-bb-due-3 { background: var(--ub-due-3-bar); }
+        .ustc-bb-bars .ustc-bb-due-5 { background: var(--ub-due-5-bar); }
+        .ustc-bb-bars .ustc-bb-due-far { background: var(--ub-due-far-bar); }
         .ustc-bb .ustc-bb-today, .ustc-bb .ustc-bb-today.ustc-bb-has, .ustc-bb .ustc-bb-today:hover { border-radius: 2px; background: var(--ub-ink); color: #fff; }
-        .ustc-bb-today .ustc-bb-bars .ustc-bb-hot { background: #ff9a7d; }
+        .ustc-bb-today .ustc-bb-bars .ustc-bb-due-1 { background: #ff7b6b; }
         .ustc-bb .ustc-bb-day[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ub-ink); }
         .ustc-bb .ustc-bb-today[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ub-ink), inset 0 0 0 4px #fff; }
 
-        /* 主页：按截止时间排列的日程 */
+        /* 主页：视图切换器 */
+        .ustc-bb-view-switch { display: inline-flex; gap: 2px; margin: 0 0 12px; padding: 3px; border: 1px solid var(--ub-line); border-radius: 6px; background: var(--ub-wash); }
+        .ustc-bb .ustc-bb-view-switch button { padding: 4px 12px; border-radius: 4px; color: var(--ub-sub); font-size: 12px; font-weight: 600; line-height: 1.5; }
+        .ustc-bb .ustc-bb-view-switch button:hover { color: var(--ub-ink); }
+        .ustc-bb .ustc-bb-view-switch button[aria-pressed="true"] { background: #fff; color: var(--ub-ink); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+
+        /* 主页：按截止时间排列的日程（白底卡片 + 右侧四档渐进截止时间块） */
         .ustc-bb .ustc-bb-only { display: flex; flex-wrap: wrap; gap: 0 12px; margin: 8px 0 0; color: var(--ub-sub); }
-        .ustc-bb .ustc-bb-agenda { margin-top: 6px; }
-        .ustc-bb-agenda > li { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 0 12px; align-items: start; padding: 0 0 11px; }
-        .ustc-bb-agenda > .ustc-bb-first { padding-top: 11px; border-top: 1px solid var(--ub-line); }
-        .ustc-bb-agenda > .ustc-bb-first:first-child { border-top: 0; }
-        .ustc-bb-date { display: flex; align-items: baseline; gap: 5px; color: var(--ub-sub); line-height: 24px; white-space: nowrap; }
-        .ustc-bb-date .ustc-bb-num { min-width: 2ch; color: var(--ub-ink); font-size: 23px; font-weight: 700; line-height: 1; text-align: right; }
-        .ustc-bb-fold .ustc-bb-date .ustc-bb-num { min-width: 0; font-size: 17px; line-height: 28px; text-align: left; }
-        .ustc-bb-task { color: var(--ub-sub); overflow-wrap: anywhere; }
+        .ustc-bb .ustc-bb-agenda { margin-top: 8px; }
+        .ustc-bb-agenda > li { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(98px, auto); gap: 0 10px; align-items: stretch; padding: 0; border: 1px solid var(--ub-line); border-radius: 6px; background: #fff; overflow: hidden; }
+        .ustc-bb-agenda > li + li { margin-top: 6px; }
+        .ustc-bb-date { display: flex; align-items: baseline; gap: 5px; padding: 9px 0 9px 12px; color: var(--ub-sub); line-height: 24px; white-space: nowrap; }
+        .ustc-bb-date .ustc-bb-num { min-width: 2ch; color: var(--ub-ink); font-size: 22px; font-weight: 700; line-height: 1; text-align: right; }
+        .ustc-bb-fold .ustc-bb-date .ustc-bb-num { min-width: 0; font-size: 16px; line-height: 24px; text-align: left; }
+        .ustc-bb-task { padding: 9px 6px 9px 0; color: var(--ub-sub); overflow-wrap: anywhere; }
         .ustc-bb-task a { display: block; font-size: 15px; font-weight: 700; line-height: 24px; }
-        .ustc-bb-left { color: var(--ub-sub); text-align: right; white-space: nowrap; }
-        .ustc-bb-left strong { display: block; color: var(--ub-ink); font-size: 14px; font-weight: 400; line-height: 24px; }
+        .ustc-bb-left { display: flex; flex-direction: column; justify-content: center; align-items: flex-end; padding: 8px 12px; color: var(--ub-sub); text-align: right; white-space: nowrap; }
+        .ustc-bb-left strong { display: block; color: var(--ub-ink); font-size: 14px; font-weight: 600; line-height: 22px; }
         .ustc-bb-left strong .ustc-bb-num { font-size: 18px; font-weight: 700; }
-        .ustc-bb-agenda > .ustc-bb-hot strong { color: var(--ub-hot); }
+        .ustc-bb-agenda > [data-due="due-1"] .ustc-bb-left { background: var(--ub-due-1-bg); color: var(--ub-due-1-sub); }
+        .ustc-bb-agenda > [data-due="due-1"] .ustc-bb-left strong { color: var(--ub-due-1-fg); }
+        .ustc-bb-agenda > [data-due="due-3"] .ustc-bb-left { background: var(--ub-due-3-bg); color: var(--ub-due-3-sub); }
+        .ustc-bb-agenda > [data-due="due-3"] .ustc-bb-left strong { color: var(--ub-due-3-fg); }
+        .ustc-bb-agenda > [data-due="due-5"] .ustc-bb-left { background: var(--ub-due-5-bg); color: var(--ub-due-5-sub); }
+        .ustc-bb-agenda > [data-due="due-5"] .ustc-bb-left strong { color: var(--ub-due-5-fg); }
+        .ustc-bb-agenda > [data-due="due-far"] .ustc-bb-left { background: var(--ub-due-far-bg); color: var(--ub-due-far-sub); }
+        .ustc-bb-agenda > [data-due="due-far"] .ustc-bb-left strong { color: var(--ub-due-far-fg); }
         .ustc-bb .ustc-bb-clear { margin: 0; padding: 20px 0 16px; color: var(--ub-sub); }
 
-        .ustc-bb-fold { border-top: 1px solid var(--ub-line); }
+        .ustc-bb-fold { margin-top: 8px; border-top: 1px solid var(--ub-line); }
         .ustc-bb-fold summary { display: flex; align-items: center; gap: 8px; padding: 9px 0; color: var(--ub-sub); cursor: pointer; list-style: none; }
         .ustc-bb-fold summary::-webkit-details-marker { display: none; }
         .ustc-bb-fold summary::before { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s; }
         .ustc-bb-fold[open] > summary::before { transform: rotate(45deg); }
         .ustc-bb-fold summary:hover { color: var(--ub-ink); }
-        .ustc-bb .ustc-bb-fold .ustc-bb-agenda { margin-top: -8px; }
+        .ustc-bb .ustc-bb-fold .ustc-bb-agenda { margin: 0 0 8px; }
+
+        /* 主页：按课程概览卡片视图 */
+        .ustc-bb-overview { margin: 0 0 14px; padding: 14px 16px; border: 1px solid #dbe3ed; border-radius: 10px; background: #f8fafc; color: #172b4d; }
+        .ustc-bb .ustc-bb-overview h3 { margin: 0 0 10px; padding: 0; color: #172b4d; font-size: 15px; font-weight: 700; }
+        .ustc-bb-stats { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0; padding: 0; }
+        .ustc-bb-stat { display: flex; align-items: baseline; gap: 6px; }
+        .ustc-bb-stat dt { font-size: 12px; color: #52627a; }
+        .ustc-bb-stat dd { margin: 0; color: #172b4d; font-size: 21px; font-weight: 700; line-height: 1.4; font-variant-numeric: tabular-nums; }
+        .ustc-bb-stat dd.ustc-bb-stat-alert { color: #b42318; }
+        .ustc-bb .ustc-bb-overview p { margin: 8px 0 0; color: #52627a; font-size: 12px; line-height: 1.6; }
+        .ustc-bb .ustc-bb-overview-btn { margin-top: 10px; padding: 4px 12px; min-height: 30px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #52627a; font-size: 12px; line-height: 1.5; }
+        .ustc-bb .ustc-bb-overview-btn:hover:not(:disabled) { color: #17365d; border-color: #7185a2; background: #eef2f7; }
+        .ustc-bb .ustc-bb-overview-btn:disabled { cursor: default; color: #8a97a8; background: #f1f4f8; }
+        .ustc-bb .ustc-bb-cards { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; }
+        .ustc-bb-card { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 13px 16px 13px 18px; border: 1px solid #dbe3ed; border-left: 3px solid #cbd5e1; border-radius: 10px; background: #fff; color: #52627a; }
+        .ustc-bb-card[data-status="2"] { border-left-color: #b42318; }
+        .ustc-bb-card:hover { border-color: #94a3b8; border-left-color: #94a3b8; }
+        .ustc-bb-card[data-status="2"]:hover { border-left-color: #b42318; }
+        .ustc-bb-card-info { flex: 1 1 150px; min-width: 0; }
+        .ustc-bb .ustc-bb-card-info > a { display: block; color: #17365d; font-size: 14px; font-weight: 700; line-height: 1.5; overflow-wrap: anywhere; }
+        .ustc-bb-card-code, .ustc-bb-card-note { display: block; margin-top: 3px; color: #617089; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+        .ustc-bb-card-note .ustc-bb-link { margin-left: 8px; font-size: 11px; }
+        .ustc-bb-card-badge { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 7px; font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap; }
+        .ustc-bb-card-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+        .ustc-bb-card-badge[data-kind="0"] { color: #475569; background: #edf1f5; }
+        .ustc-bb-card-badge[data-kind="1"] { color: #166534; background: #e8f5ec; }
+        .ustc-bb-card-badge[data-kind="2"] { color: #b42318; background: #fef2f2; }
+        .ustc-bb-card-badge[data-kind="3"] { color: #854d0e; background: #fff6d9; }
+        .ustc-bb-card-badge[data-kind="4"] { color: #475569; background: #edf1f5; }
+        @keyframes ustc-bb-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .3; transform: scale(.6); } }
+        .ustc-bb-card-badge[data-busy="true"]::before { animation: ustc-bb-pulse 1.4s ease-in-out infinite; }
 
         /* 主页：课程列表，沿用 BB 自己的行和链接 */
         .ustc-bb .ustc-bb-courses-title { margin: 20px 0 4px; padding: 0; color: var(--ub-ink); font-size: 15px; font-weight: 700; }
@@ -186,8 +237,8 @@
             .ustc-bb-ruler { grid-template-columns: repeat(7, minmax(0, 1fr)); }
             .ustc-bb-ruler > .ustc-bb-monday { box-shadow: none; }
             .ustc-bb .ustc-bb-day { min-height: 66px; }
-            .ustc-bb-agenda > li { grid-template-columns: 58px minmax(0, 1fr); }
-            .ustc-bb-agenda .ustc-bb-left { grid-column: 2; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; text-align: left; }
+            .ustc-bb-agenda > li { grid-template-columns: 60px minmax(0, 1fr); }
+            .ustc-bb-agenda .ustc-bb-left { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: baseline; gap: 0 8px; padding: 6px 12px; text-align: left; }
             .ustc-bb .ustc-bb-courses { grid-template-columns: minmax(0, 1fr); }
         }
 
@@ -219,7 +270,15 @@
         .ustc-bb-state { color: var(--ub-sub); }
         .ustc-bb-state strong { display: block; color: var(--ub-ink); font-size: 14px; font-weight: 700; line-height: 24px; }
         .ustc-bb-state strong .ustc-bb-num { font-size: 20px; line-height: 1; }
-        .ustc-bb-state[data-tone="hot"] strong { color: var(--ub-hot); }
+        .ustc-bb-state[data-tone^="due-"] { padding: 7px 10px; border-radius: 6px; align-self: start; }
+        .ustc-bb-state[data-tone="due-1"] { background: var(--ub-due-1-bg); color: var(--ub-due-1-sub); }
+        .ustc-bb-state[data-tone="due-1"] strong { color: var(--ub-due-1-fg); }
+        .ustc-bb-state[data-tone="due-3"] { background: var(--ub-due-3-bg); color: var(--ub-due-3-sub); }
+        .ustc-bb-state[data-tone="due-3"] strong { color: var(--ub-due-3-fg); }
+        .ustc-bb-state[data-tone="due-5"] { background: var(--ub-due-5-bg); color: var(--ub-due-5-sub); }
+        .ustc-bb-state[data-tone="due-5"] strong { color: var(--ub-due-5-fg); }
+        .ustc-bb-state[data-tone="due-far"] { background: var(--ub-due-far-bg); color: var(--ub-due-far-sub); }
+        .ustc-bb-state[data-tone="due-far"] strong { color: var(--ub-due-far-fg); }
         .ustc-bb-state[data-tone="done"] strong, [data-tone="done"] > .ustc-bb-state strong { color: var(--ub-sub); font-weight: 400; }
         .ustc-bb-state[data-tone="score"] strong { font-weight: 400; }
         .ustc-bb-state[data-tone="score"] strong .ustc-bb-num { font-weight: 700; }
@@ -240,7 +299,7 @@
             .ustc-bb-list > .ustc-bb-row > .ustc-bb-ignore { grid-area: auto / 2; align-self: end; }
         }
         @media (prefers-reduced-motion: reduce) {
-            .ustc-bb-refresh svg, .ustc-bb-fold summary::before { animation: none !important; transition: none !important; }
+            .ustc-bb-refresh svg, .ustc-bb-fold summary::before, .ustc-bb-card-badge[data-busy="true"]::before { animation: none !important; transition: none !important; }
         }
     `;
     document.head.appendChild(css);
@@ -487,6 +546,17 @@
         const ms = due - now;
         if (ms < HOUR) return [Math.max(1, Math.floor(ms / 6e4)), '分钟'];
         return ms < DAY ? [Math.floor(ms / HOUR), '小时'] : [Math.floor(ms / DAY), '天'];
+    }
+
+    // 按剩余时间分四档提示紧急程度：1 天内、3 天内、5 天内、5 天外（未设截止时间同属最后一档）。
+    function dueTone(due, now) {
+        if (due === 0) return 'due-far';
+        if (!due || due <= now) return null;
+        const ms = due - now;
+        if (ms < DAY) return 'due-1';
+        if (ms < 3 * DAY) return 'due-3';
+        if (ms < 5 * DAY) return 'due-5';
+        return 'due-far';
     }
 
     // 「两周内」指含今天在内的 14 天，与日历尺的 14 格一致。
@@ -814,10 +884,10 @@
         if (status === 4) return { tone: 'done', text: '已忽略', when };
         if (status === 3) return { tone: 'open', text: '加载失败', when, retry: true };
         if (status !== 2) return { tone: 'done', text: '正在加载', when };
-        if (!due) return { tone: 'open', text: '未提交', when: when || '截止时间见作业页面' };
+        if (!due) return { tone: dueTone(due, now) || 'open', text: '未提交', when: when || '截止时间见作业页面' };
         if (due <= now) return { tone: 'open', text: '逾期未提交', when };
         const [value, unit] = remaining(due, now);
-        return { tone: due - now < DAY ? 'hot' : 'open', before: '剩余 ', value, after: ` ${unit}`, when };
+        return { tone: dueTone(due, now) || 'open', before: '剩余 ', value, after: ` ${unit}`, when };
     }
 
     // 内容不变时不重建，避免键盘焦点从「重试」上丢失。
@@ -1153,6 +1223,29 @@
             const list = el('ul', className);
             return { node: el('details', 'ustc-bb-fold', summary, list), summary, list };
         };
+        const VIEW_KEY = 'ustc-bb-portal-view';
+        let viewMode = 'agenda';
+        try {
+            const savedView = localStorage.getItem(VIEW_KEY);
+            if (savedView === 'agenda' || savedView === 'courses') viewMode = savedView;
+        } catch (e) { /* ignore */ }
+        const viewSwitch = el('div', 'ustc-bb-view-switch');
+        viewSwitch.setAttribute('role', 'group');
+        viewSwitch.setAttribute('aria-label', '切换主页视图');
+        const agendaView = el('div', 'ustc-bb-view-agenda');
+        const coursesView = el('div', 'ustc-bb-view-courses');
+        const viewButtons = [
+            { id: 'agenda', label: '按截止日期' },
+            { id: 'courses', label: '按课程概览' },
+        ].map(({ id, label }) => ({ id, btn: viewSwitch.appendChild(textButton('', label, () => setView(id))) }));
+        function setView(id) {
+            viewMode = id;
+            agendaView.hidden = id !== 'agenda';
+            coursesView.hidden = id !== 'courses';
+            for (const { id: btnId, btn } of viewButtons) btn.setAttribute('aria-pressed', String(btnId === id));
+            try { localStorage.setItem(VIEW_KEY, id); } catch (e) { /* ignore */ }
+        }
+
         const head = createHead(() => refreshAll());
         const note = el('p', 'ustc-bb-note');
         const ruler = el('ul', 'ustc-bb-ruler');
@@ -1163,15 +1256,47 @@
         const overdue = createFold('ustc-bb-agenda');
         const coursesTitle = el('h4', 'ustc-bb-courses-title', '课程作业');
         const noHomework = createFold('ustc-bb-courses');
+
+        const statUnsub = el('dd', 'ustc-bb-num', '0');
+        const statTodo = el('dd', 'ustc-bb-num', '0');
+        const statTotal = el('dd', 'ustc-bb-num', String(items.length));
+        const overviewStats = el('dl', 'ustc-bb-stats',
+            el('div', 'ustc-bb-stat', el('dt', '', '已确认待交'), statUnsub),
+            el('div', 'ustc-bb-stat', el('dt', '', '待办课程'), statTodo),
+            el('div', 'ustc-bb-stat', el('dt', '', '当前课程'), statTotal));
+        const overviewDesc = el('p', '', '正在核验作业状态…');
+        const overviewRefresh = textButton('ustc-bb-overview-btn', '刷新作业状态', () => refreshAll());
+        const overviewBox = el('section', 'ustc-bb-overview', el('h3', '', '课程概览'), overviewStats, overviewDesc, overviewRefresh);
+        const cardList = el('ul', 'ustc-bb-cards');
+        for (const item of items) {
+            const cardLink = el('a', '', item.name);
+            cardLink.href = item.a.href;
+            cardLink.title = item.a.title;
+            const cardCode = item.code ? el('span', 'ustc-bb-card-code', item.code) : null;
+            const cardNote = el('span', 'ustc-bb-card-note');
+            const cardBadge = el('span', 'ustc-bb-card-badge', '查询中');
+            cardBadge.dataset.kind = '0';
+            cardBadge.dataset.busy = 'true';
+            const card = el('li', 'ustc-bb-card', el('div', 'ustc-bb-card-info', cardLink, cardCode, cardNote), cardBadge);
+            item.card = { node: card, link: cardLink, note: cardNote, badge: cardBadge };
+            cardList.append(card);
+        }
+
         const panel = el('section', 'ustc-bb');
         panel.setAttribute('aria-label', '课程作业');
         ul.before(panel);
         ul.classList.add('ustc-bb-courses');
-        panel.append(head.node, note, ruler, only, agenda, clear, later.node, overdue.node, coursesTitle, ul, noHomework.node);
+        agendaView.append(head.node, note, ruler, only, agenda, clear, later.node, overdue.node, coursesTitle, ul, noHomework.node);
+        coursesView.append(overviewBox, cardList);
+        panel.append(viewSwitch, agendaView, coursesView);
+        setView(viewMode);
 
         const loading = () => items.some(item => !item.ready);
         // 有上次结果时，更新期间日程和课程顺序都不动，全部加载完再换一次，避免点击时移位。
         const held = () => loading() && items.some(item => typeof item.previousCount === 'number');
+
+        let overviewRunning = false;
+        let overviewUpdated = 0;
 
         function updateOverview() {
             const pending = items.filter(item => !item.ready).length;
@@ -1181,6 +1306,24 @@
                 expired ? '登录已过期，请重新登录' : '');
             note.hidden = pending > 0 || !failed || expired;
             note.textContent = `${failed} 门课程加载失败，结果可能不完整`;
+
+            if (pending) overviewRunning = true;
+            else if (overviewRunning) {
+                overviewRunning = false;
+                if (failed < items.length) overviewUpdated = Date.now();
+            }
+            const totalUnsub = items.reduce((sum, item) => sum + item.unsub, 0);
+            const todoCourses = items.filter(item => item.unsub > 0).length;
+            statUnsub.textContent = String(totalUnsub);
+            statUnsub.classList.toggle('ustc-bb-stat-alert', totalUnsub > 0);
+            statTodo.textContent = String(todoCourses);
+            statTotal.textContent = String(items.length);
+            overviewRefresh.disabled = pending > 0;
+            overviewRefresh.textContent = pending > 0 ? '正在刷新…' : '刷新作业状态';
+            if (expired) overviewDesc.textContent = '登录已过期，请重新登录';
+            else if (pending > 0) overviewDesc.textContent = `正在核验，剩余 ${pending} 门课程 · 点击课程进入作业区`;
+            else if (failed > 0) overviewDesc.textContent = `${overviewUpdated ? `最近核验 ${dateParts(overviewUpdated).time} · ` : ''}${failed} 门课程加载失败，结果可能不完整`;
+            else overviewDesc.textContent = `${overviewUpdated ? `最近核验 ${dateParts(overviewUpdated).time} · ` : ''}点击课程进入作业区`;
         }
 
         let picked = null;
@@ -1212,7 +1355,7 @@
 
         function timeLeft(task, now) {
             const [value, unit] = remaining(task.due, now);
-            return [el('strong', '', num(value), ` ${unit}后`), `${dateParts(task.due).time} 截止`];
+            return [el('strong', '', num(value), ` ${unit}后`), el('div', '', `${dateParts(task.due).time} 截止`)];
         }
 
         function renderRuler(upcoming, now) {
@@ -1228,7 +1371,10 @@
                 cell.dataset.day = start;
                 if (due.length) {
                     cell.setAttribute('aria-label', `${monthDay(start, now)}，${due.length} 项截止`);
-                    cell.append(el('span', 'ustc-bb-bars', ...due.map(task => el('i', task.due - now < DAY ? 'ustc-bb-hot' : ''))));
+                    cell.append(el('span', 'ustc-bb-bars', ...due.map(task => {
+                        const tone = dueTone(task.due, now);
+                        return el('i', tone ? `ustc-bb-${tone}` : '');
+                    })));
                 }
                 days.push(el('li', index && weekday === 1 ? 'ustc-bb-monday' : '', cell));
             }
@@ -1248,7 +1394,7 @@
 
             // 内容没有变化时不重建，保留键盘焦点。
             const key = JSON.stringify([dayStart(now), tasks.map(task => [task.name, task.link, task.due, task.item.label,
-                task.due > now && [remaining(task.due, now), task.due - now < DAY]])]);
+                dueTone(task.due, now), task.due > now && remaining(task.due, now)])]);
             if (key === agendaKey) return;
             agendaKey = key;
             const active = document.activeElement;
@@ -1263,16 +1409,20 @@
                 const day = task.due ? dayStart(task.due) : task.due;
                 const first = day !== last;
                 last = day;
-                const className = `${first ? 'ustc-bb-first' : ''}${task.due && task.due - now < DAY ? ' ustc-bb-hot' : ''}`;
+                const tone = dueTone(task.due, now);
+                const className = `${first ? 'ustc-bb-first' : ''}${task.due === 0 ? ' ustc-bb-undated' : ''}`.trim();
                 if (!task.due) {
                     // 0 表示未设置；null 表示没有读到，不能写成未设期限。
-                    return task.due === 0 ? taskRow(className, [first ? '未设期限' : el('span', 'ustc-bb-sr', '未设期限')], task)
+                    const row = task.due === 0 ? taskRow(className, [el('span', 'ustc-bb-sr', '未设期限')], task, el('strong', '', '未设期限'))
                         : taskRow(className, [], task, '截止时间见作业页面');
+                    if (tone) row.dataset.due = tone;
+                    return row;
                 }
                 const { day: date, weekday } = dateParts(day);
                 const name = ['今天', '明天', '后天'][(day - today) / DAY] || '周' + '日一二三四五六'[weekday];
                 const row = taskRow(className, first ? [num(date), name] : [el('span', 'ustc-bb-sr', monthDay(day, now))],
                     task, ...timeLeft(task, now));
+                if (tone) row.dataset.due = tone;
                 row.dataset.day = day;
                 for (const [event, lit] of [['mouseenter', true], ['mouseleave', false]]) {
                     row.addEventListener(event, () => ruler.querySelector(`[data-day="${day}"]`)?.classList.toggle('ustc-bb-lit', lit));
@@ -1286,7 +1436,9 @@
                 fold.summary.textContent = `${label} ${list.length} 项`;
                 fold.list.replaceChildren(...list.map(task => {
                     const { month, day } = dateParts(task.due);
+                    const tone = dueTone(task.due, now);
                     const row = taskRow('ustc-bb-first', [num(`${month}/${day}`)], task, ...side(task));
+                    if (tone) row.dataset.due = tone;
                     row.firstElementChild.title = monthDay(task.due, now);
                     return row;
                 }));
@@ -1314,6 +1466,10 @@
             });
             place(ul, sorted.filter(item => item.hasHw));
             place(noHomework.list, sorted.filter(item => !item.hasHw));
+            const cardOrder = [...sorted.filter(item => item.hasHw), ...sorted.filter(item => !item.hasHw)];
+            cardOrder.forEach((item, index) => {
+                if (cardList.children[index] !== item.card.node) cardList.insertBefore(item.card.node, cardList.children[index] || null);
+            });
             const without = noHomework.list.children.length;
             noHomework.node.hidden = !without;
             noHomework.summary.textContent = `${without} 门课程未设作业区`;
@@ -1321,7 +1477,54 @@
             if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true });
         }
 
+        function renderCourseCard(item) {
+            if (!item.card) return;
+            const { unsub, ready, failed, total, ignored, hasHw, stale, pending } = item;
+            let kind = 0, label = '查询中', busy = false, retry = false;
+            const notes = [];
+            if (!hasHw) {
+                kind = 4;
+                label = '无作业区';
+            } else if (unsub > 0) {
+                kind = 2;
+                label = `未提交 ${unsub}`;
+                busy = !ready;
+                if (ready && (stale || failed > 0)) {
+                    notes.push(stale ? '上次结果' : '部分加载失败');
+                    retry = true;
+                }
+            } else if (!ready) {
+                kind = 0;
+                label = '查询中';
+                busy = true;
+                if (pending) notes.push(`正在核验，剩余 ${pending} 项`);
+            } else if (failed) {
+                kind = 3;
+                label = total === undefined ? '加载失败' : '查询未完成';
+                retry = true;
+            } else {
+                kind = 1;
+                label = !total ? '暂无作业' : ignored === total ? '已忽略' : '已交齐';
+            }
+            if (ready && ignored) notes.push(`已忽略 ${ignored} 项`);
+            const key = [kind, label, busy, retry, notes.join('|')].join('::');
+            if (item.cardKey === key) return;
+            item.cardKey = key;
+            item.card.node.dataset.status = String(kind);
+            item.card.badge.dataset.kind = String(kind);
+            item.card.badge.dataset.busy = String(busy);
+            item.card.badge.textContent = label;
+            const retryBtn = retry ? textButton('ustc-bb-link', '重试', () => {
+                if (!item.ready) return;
+                item.card.link.focus();
+                queryCourse(item);
+            }) : null;
+            item.card.note.replaceChildren(...(notes.length ? [notes.join(' · ')] : []), retryBtn);
+            item.card.note.hidden = !notes.length && !retryBtn;
+        }
+
         function renderCourse(item) {
+            renderCourseCard(item);
             const { unsub, ready, failed, total, ignored } = item;
             let text = '', detail = '', retry = false;
             if (unsub > 0) {
@@ -1380,6 +1583,7 @@
             if (cached?.url) {
                 item.url = cached.url;
                 item.a.href = cached.url;
+                if (item.card) item.card.link.href = cached.url;
             }
             updateBadge(item);
             const applyResult = (res, keepPrevious) => {
@@ -1393,7 +1597,10 @@
                 item.ignored = res.ignored || 0;
                 item.expired = !!res.expired;
                 item.url = res.url || item.url;
-                if (res.url) item.a.href = res.url;
+                if (res.url) {
+                    item.a.href = res.url;
+                    if (item.card) item.card.link.href = res.url;
+                }
             };
             try {
                 const res = await countUnsubmitted(item.courseId, cached?.url, progress => {
