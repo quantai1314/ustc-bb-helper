@@ -184,7 +184,8 @@
         .ustc-bb .ustc-bb-view-switch button:hover { color: var(--ub-ink); }
         .ustc-bb .ustc-bb-view-switch button[aria-pressed="true"] { color: var(--ub-ink); border-color: var(--ub-bar); font-weight: var(--ub-weight-bold); }
         .ustc-bb-portal-head .ustc-bb-sync { margin-left: auto; font-size: var(--ub-font-caption); line-height: var(--ub-line-caption); }
-        .ustc-bb .ustc-bb-view-agenda .ustc-bb-heading { margin-bottom: var(--ub-space-8); }
+        .ustc-bb .ustc-bb-view-agenda { margin-top: var(--ub-space-16); }
+        .ustc-bb .ustc-bb-view-agenda .ustc-bb-heading { margin-bottom: var(--ub-space-8); font-size: var(--ub-font-subtitle); line-height: var(--ub-line-subtitle); }
 
         /* 日程按日期分组。只有倒计时着色，具体截止时刻保持次要文字颜色。 */
         .ustc-bb .ustc-bb-only { display: flex; flex-wrap: wrap; gap: 0 var(--ub-space-12); margin: var(--ub-space-8) 0 0; color: var(--ub-sub); }
@@ -1482,11 +1483,6 @@
             const byCourse = id === 'courses';
             panel.dataset.view = id;
             agendaView.hidden = byCourse;
-            focusCard.hidden = !byCourse;
-            if (byCourse) {
-                if (!scene) focusCard.append(scene = horizon());
-                showNext(Date.now());
-            }
             summaryNote.hidden = !byCourse || !summaryNote.textContent;
             // 只移动无作业区的列表，保留折叠状态和所有原有链接。
             (byCourse ? panel : noHomework.node).append(noHomework.list);
@@ -1512,8 +1508,7 @@
         const next = el('a', 'ustc-bb-next',
             el('span', 'ustc-bb-next-time', outline('M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M12 7v5l3 2'), focusTime),
             el('strong', 'ustc-bb-next-title', focusTitle, outline('M5 19L18 6M6 6h12v12')), focusCourse);
-        const focusCard = el('div', 'ustc-bb-focus', next);
-        let scene;
+        const focusCard = el('div', 'ustc-bb-focus', next, horizon());
         const statusText = el('span');
         const summaryNote = el('p', 'ustc-bb-summary-note',
             outline('M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v6M12 16h.01'), statusText);
@@ -1574,7 +1569,7 @@
         ul.before(panel);
         ul.classList.add('ustc-bb-courses');
         agendaView.append(head.heading, note, ruler, only, agenda, clear, later.node, overdue.node);
-        panel.append(head.node, agendaView, focusCard, summaryNote, courseHeader, coursesTitle, ul, noHomework.node);
+        panel.append(head.node, focusCard, agendaView, summaryNote, courseHeader, coursesTitle, ul, noHomework.node);
         const loading = () => items.some(item => !item.ready);
         setView(viewMode);
 
@@ -1660,7 +1655,7 @@
 
         function renderAgenda(force = false) {
             const now = Date.now();
-            if (viewMode === 'courses') showNext(now);
+            showNext(now);
             if (!force && held()) return;
             const tasks = items.flatMap(item => item.tasks.map(task => ({ ...task, item })));
             const groups = groupTasks(tasks, now);

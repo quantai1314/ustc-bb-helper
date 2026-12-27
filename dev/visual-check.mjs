@@ -22,7 +22,7 @@ async function capture(page, name, target = page, hover = false) {
         const rect = el => el.getBoundingClientRect();
         const root = document.documentElement;
         if (root.scrollWidth > root.clientWidth + 1) problems.push('页面横向溢出 ' + (root.scrollWidth - root.clientWidth));
-        for (const el of visible('.ustc-bb, .ustc-bb-list, .ustc-bb-row, .ustc-bb-state, .ustc-bb-task, .ustc-bb-course, .ustc-bb-day, .ustc-bb-tabs button, .ustc-bb-attempts')) {
+        for (const el of visible('.ustc-bb, .ustc-bb-focus, .ustc-bb-list, .ustc-bb-row, .ustc-bb-state, .ustc-bb-task, .ustc-bb-course, .ustc-bb-day, .ustc-bb-tabs button, .ustc-bb-attempts')) {
             if (el.scrollWidth > el.clientWidth + 1) problems.push(el.className + ' 溢出 ' + (el.scrollWidth - el.clientWidth));
         }
         for (const selector of ['.ustc-bb-task', '.ustc-bb-row > .item', '.ustc-bb-row > .ustc-bb-state']) {
@@ -109,6 +109,7 @@ async function inspect(browser, origin, width, compact = false, theme = 'default
         if (colors[0] !== 'rgb(239, 237, 227)' || colors[1] !== 'rgb(0, 116, 139)') errors.push(label + ' 默认色异常 ' + colors);
     }
     await page.locator('.ustc-bb-ruler > li').nth(13).waitFor();
+    await page.locator('.ustc-bb-focus[aria-busy="false"] .ustc-bb-next[href]').waitFor();
     await capture(page, 'agenda-' + label, portal);
     if (!compact && width === 1440 && theme === 'default') {
         await capture(page, 'agenda-hover', card, true);
@@ -129,7 +130,8 @@ async function inspect(browser, origin, width, compact = false, theme = 'default
         await capture(page, 'expanded-' + label, portal);
     }
     await page.getByRole('button', { name: '课程概览' }).click();
-    await page.locator('.ustc-bb-focus').waitFor();
+    await page.locator('.ustc-bb-index-title').waitFor();
+    await page.locator('.ustc-bb-focus[aria-busy="false"]').waitFor();
     await capture(page, 'courses-' + label, portal);
     if (await card.locator('.ustc-bb-code:visible').count() !== 7 ||
         await card.getByRole('link', { name: '学术交流与职业发展', exact: true }).count() !== 1) errors.push(label + ' 课程编号数量错误');
