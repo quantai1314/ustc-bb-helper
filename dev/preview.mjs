@@ -1,3 +1,4 @@
+import { pathToFileURL } from 'node:url';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -65,6 +66,18 @@ if (process.env.BB_PREVIEW_FOLDERS === '1') {
     courses.push({ id: '_108_1', title: 'CS5001.01.2026FA: 文件夹作业示例', teacher: '示例教师',
         folders, states: ['pending', 'pending', 'submitted', 'graded'], dues: [[3], [7], [-4], [-11]] });
 }
+// 多课、少待交，包含同名不同班、数字课号和已忽略的作业。
+const manyCourses = [
+    'CS2101.01.2026FA: 计算机组成原理', '011230.02.2026FA: 离散数学', 'CS1202.01.2026FA: 程序设计',
+    'EE2301.01.2026FA: 电子技术实验', 'MATH2010.03.2026FA: 数值分析', 'CS2103.02.2026FA: 算法设计',
+    'PHYS1010.01.2026FA: 大学物理', 'MATH2102.01.2026FA: 实变函数', 'GE1101.03.2026FA: 艺术欣赏',
+    'FL2001.02.2026FA: 英语演讲', 'GE1303.01.2026FA: 科技与社会', 'FS1200.3N.2026FA: 创新实践', 'FS1200.4N.2026FA: 创新实践',
+].map((title, i) => ({
+    id: '_' + (201 + i) + '_1', title, teacher: '示例教师',
+    states: i === 0 ? Array(4).fill('pending') : i > 6 ? null : i === 3 || i === 4 ? ['pending', 'graded'] : ['graded'],
+    names: ['第六次作业', '第七次作业', '课程报告', '课程设计'], dues: [[2], [5], [8], [12]],
+}));
+const allCourses = [...courses, ...manyCourses];
 const scenario = process.env.BB_PREVIEW_SCENARIO;
 for (const course of courses) {
     if (scenario !== 'done' && scenario !== 'overdue') continue;
@@ -82,7 +95,8 @@ const itemIcon = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://ww
 
 // 配色、边距和行样式取自真实页面的实测值，用来检查助手样式与 BB 样式的冲突。
 const baseCss = `
-    :root { --link: rgb(75, 90, 121); --title: rgb(212, 219, 229); }
+    :root { --link: #00748b; --title: transparent; }
+    :root[data-theme="winter"] { --link: rgb(75, 90, 121); --title: rgb(212, 219, 229); }
     :root[data-theme="spring"] { --link: rgb(102, 140, 9); --title: transparent; }
     :root[data-theme="summer"] { --link: rgb(39, 152, 166); --title: rgb(247, 224, 178); }
     * { box-sizing: border-box; }
@@ -99,6 +113,13 @@ const baseCss = `
     .portal-grid.portal-compact { grid-template-columns: 260px minmax(0, 1fr); }
     .portlet { background: white; border: 1px solid #ccc; min-width: 0; }
     .portlet h2 { margin: 0; padding: 8px 12px; background: var(--title); font-size: 15px; }
+    /* BB 访客门户 as_2012 的默认模块。只模拟页面相关的样式，不加载外部资源。 */
+    :root[data-theme="default"] body { background: #efede3; }
+    :root[data-theme="default"] main { background: white; }
+    :root[data-theme="default"] .portlet { color: #444; background: #efede3; }
+    :root[data-theme="default"] .portlet:hover { background: white; border-color: #555; }
+    :root[data-theme="default"] .portlet h2 { font-size: 14.08px; padding: 8px 8px 8px 12px; }
+    :root[data-theme="default"] .portlet .portlet-body { padding: 6px 12px 12px; border-top: 1px solid #ccc; }
     .portlet h3 { margin: 9px 0 3px; padding: 2px 0; color: #555; font-size: 100%; font-weight: normal; }
     .portlet h4 { margin: 4px 0 0; padding: 1px 0 2px; color: #000; }
     .portlet a { text-decoration: none; overflow-wrap: break-word; }
@@ -131,7 +152,7 @@ const baseCss = `
     @media (max-width: 650px) { .portal-grid, .portal-grid.portal-compact { grid-template-columns: minmax(0, 1fr); } main { padding: 16px 12px; } header { padding: 14px 16px; } header span { display: block; margin: 0; } nav { padding: 10px 16px; } }
 `;
 
-function shell(title, body, baseline = false, compact = false, courseId = '_101_1', folderId) {
+function shell(title, body, baseline = false, compact = false, courseId = '_101_1', folderId, many = false) {
     const compareParams = new URLSearchParams();
     if (!baseline) compareParams.set('baseline', '1');
     if (compact) compareParams.set('compact', '1');
@@ -140,10 +161,11 @@ function shell(title, body, baseline = false, compact = false, courseId = '_101_
     const widthParams = new URLSearchParams();
     if (baseline) widthParams.set('baseline', '1');
     if (!compact) widthParams.set('compact', '1');
+    if (many) for (const params of [compareParams, widthParams]) params.set('many', '1');
     return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} · BB 助手本地预览</title><style>${baseCss}</style></head><body>
         <header><strong>网络教学平台</strong><span>Blackboard · 本地模拟页面</span></header>
         <nav aria-label="预览导航"><a href="${portalPath}">我的主页</a><a href="${listUrl('_101_1')}">数据结构 · 作业区</a></nav>
-        <main><div class="preview-note"><span>仅含虚构数据，不连接学校平台。${baseline ? '当前未加载助手。' : '正在加载仓库中的助手脚本。'}</span><button type="button" id="reset-preview">重置演示数据</button><a href="?${esc(compareParams.toString())}">${baseline ? '查看优化效果' : '查看原始页面'}</a>${title === '我的主页' ? `<a href="?${esc(widthParams.toString())}">${compact ? '查看标准门户列' : '查看 260px 窄门户列'}</a>` : ''}<label>配色 <select id="preview-theme"><option value="winter">winter</option><option value="spring">spring</option><option value="summer">summer</option></select></label></div>${body}</main>
+        <main><div class="preview-note"><span>仅含虚构数据，不连接学校平台。${baseline ? '当前未加载助手。' : '正在加载仓库中的助手脚本。'}</span><button type="button" id="reset-preview">重置演示数据</button><a href="?${esc(compareParams.toString())}">${baseline ? '查看优化效果' : '查看原始页面'}</a>${title === '我的主页' ? `<a href="?${esc(widthParams.toString())}">${compact ? '查看标准门户列' : '查看 260px 窄门户列'}</a>` : ''}<label>配色 <select id="preview-theme"><option value="default">默认（无皮肤）</option><option value="winter">winter</option><option value="spring">spring</option><option value="summer">summer</option></select></label></div>${body}</main>
         <script>
             ${process.env.BB_PREVIEW_PROTOTYPE === '0' ? '' : `
             // Blackboard's Prototype 1.7 replaces the native API and ignores its mapper.
@@ -161,6 +183,7 @@ function shell(title, body, baseline = false, compact = false, courseId = '_101_
                     if (key.startsWith('ustc-bb-')) localStorage.removeItem(key);
                 }
                 localStorage.setItem('ustc-bb-ignored:_101_1', JSON.stringify(['_101_1_hw6']));
+                for (const id of ['_204_1', '_205_1']) localStorage.setItem('ustc-bb-ignored:' + id, JSON.stringify([id + '_hw1']));
                 ${process.env.BB_PREVIEW_LEGACY_ZERO_CACHE === '1' ? `
                 // Reproduce the incomplete 1.4.6 query being persisted as today's zero.
                 localStorage.setItem('ustc-bb-portal', JSON.stringify({
@@ -177,16 +200,16 @@ function shell(title, body, baseline = false, compact = false, courseId = '_101_
             // 作业区的配色由助手从主页带过去，切换后先回一次主页。
             (() => {
                 const select = document.getElementById('preview-theme');
-                select.value = localStorage.getItem('bb-preview-theme') || 'winter';
+                select.value = localStorage.getItem('bb-preview-theme') || 'default';
                 document.documentElement.dataset.theme = select.value;
                 select.addEventListener('change', () => { localStorage.setItem('bb-preview-theme', select.value); location.reload(); });
             })();
         </script>${baseline ? '' : '<script src="/USTC-BB-Helper.user.js"></script>'}</body></html>`;
 }
 
-function portal(baseline, compact) {
-    const rows = courses.map(course => `<li><a href="${launcherPath}?type=Course&id=${course.id}&url=">${esc(course.title)}</a><span class="course-meta">${esc(course.teacher)}</span></li>`).join('');
-    return shell('我的主页', `<h1>我的主页</h1><div class="portal-grid${compact ? ' portal-compact' : ''}"><section class="portlet"><h2>当前学期课程</h2><div class="portlet-body"><ul class="portletList-img courseListing">${rows}</ul></div></section><aside class="portlet"><h2>通知与公告</h2><div class="portlet-body"><div class="announcement"><strong>欢迎使用网络教学平台</strong><p>课程资料、作业和学习通知可以在对应课程中查看。</p></div><div class="announcement"><strong>学习小贴士</strong><p>请及时关注各门课程的作业要求与提交状态。</p></div><a href="${listUrl('_101_1')}">打开作业区示例 →</a></div></aside></div>`, baseline, compact);
+function portal(baseline, compact, many) {
+    const rows = (many ? manyCourses : courses).map(course => `<li><a href="${launcherPath}?type=Course&id=${course.id}&url=">${esc(course.title)}</a><span class="course-meta">${esc(course.teacher)}</span></li>`).join('');
+    return shell('我的主页', `<h1>我的主页</h1><div class="portal-grid${compact ? ' portal-compact' : ''}"><section class="portlet"><h2>当前学期课程</h2><div class="portlet-body"><ul class="portletList-img courseListing">${rows}</ul></div></section><aside class="portlet"><h2>通知与公告</h2><div class="portlet-body"><div class="announcement"><strong>欢迎使用网络教学平台</strong><p>课程资料、作业和学习通知可以在对应课程中查看。</p></div><div class="announcement"><strong>学习小贴士</strong><p>请及时关注各门课程的作业要求与提交状态。</p></div><a href="${listUrl('_101_1')}">打开作业区示例 →</a></div></aside></div>`, baseline, compact, undefined, undefined, many);
 }
 
 function homework(course, baseline, folderId) {
@@ -231,7 +254,7 @@ function grades(course) {
     return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>我的成绩</title></head><body><h1 id="pageTitleText">我的成绩</h1><div id="grades_wrapper">${calculated}${rows}</div></body></html>`;
 }
 
-const server = http.createServer(async (request, response) => {
+export const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1:4173');
     if (process.env.BB_PREVIEW_LOG_REQUESTS === '1') console.log(`${request.method} ${url.pathname}${url.search}`);
     const send = (status, body, type = 'text/html; charset=utf-8') => {
@@ -252,10 +275,10 @@ const server = http.createServer(async (request, response) => {
         } else if (url.pathname === '/USTC-BB-Helper.user.js') {
             send(200, await readFile(scriptFile), 'text/javascript; charset=utf-8');
         } else if (url.pathname === portalPath) {
-            send(200, portal(url.searchParams.has('baseline'), url.searchParams.get('compact') === '1'));
+            send(200, portal(url.searchParams.has('baseline'), url.searchParams.get('compact') === '1', url.searchParams.has('many')));
         } else if (/^\/learn\/api\/public\/v2\/courses\/([^/]+)\/gradebook\/columns$/.test(url.pathname)) {
             const courseId = decodeURIComponent(RegExp.$1);
-            const course = courses.find(item => item.id === courseId);
+            const course = allCourses.find(item => item.id === courseId);
             if (!course) return send(404, JSON.stringify({ status: 404 }), 'application/json; charset=utf-8');
             const filterContentId = url.searchParams.get('contentId');
             const attemptsCycle = [0, 1, 2, 3, 0, 1];
@@ -277,7 +300,7 @@ const server = http.createServer(async (request, response) => {
             }).filter(col => !filterContentId || col.contentId === filterContentId);
             send(200, JSON.stringify({ results }), 'application/json; charset=utf-8');
         } else {
-            const course = courses.find(item => item.id === (url.searchParams.get('course_id') || url.searchParams.get('id')));
+            const course = allCourses.find(item => item.id === (url.searchParams.get('course_id') || url.searchParams.get('id')));
             if (!course) return send(404, 'Unknown fixture course');
             if (scenario === 'expired' && url.pathname !== assignmentPath) {
                 return send(200, '<!doctype html><title>登录</title><form id="login" action="/webapps/login/">请先登录</form>');
@@ -310,7 +333,7 @@ const server = http.createServer(async (request, response) => {
                 send(200, shell(title, `<h1 id="pageTitleText">${title}</h1><section class="container"><h2>${esc(homeworkTitle(course, index))}</h2><p>这是本地模拟作业页面。</p>${info}${grade}<p><a href="${listUrl(course.id)}">返回作业区</a></p></section>`));
             } else if (/^\/learn\/api\/public\/v2\/courses\/([^/]+)\/gradebook\/columns$/.test(url.pathname)) {
             const courseId = decodeURIComponent(RegExp.$1);
-            const course = courses.find(item => item.id === courseId);
+            const course = allCourses.find(item => item.id === courseId);
             if (!course) return send(404, JSON.stringify({ status: 404 }), 'application/json; charset=utf-8');
             const filterContentId = url.searchParams.get('contentId');
             const attemptsCycle = [0, 1, 2, 3, 0, 1];
@@ -341,5 +364,7 @@ const server = http.createServer(async (request, response) => {
         else response.end();
     }
 });
-const port = Number(process.env.BB_PREVIEW_PORT) || 4173;
-server.listen(port, '127.0.0.1', () => console.log(`BB Helper preview: http://127.0.0.1:${port}`));
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+    const port = Number(process.env.BB_PREVIEW_PORT) || 4173;
+    server.listen(port, '127.0.0.1', () => console.log(`BB Helper preview: http://127.0.0.1:${port}`));
+}

@@ -1,2 +1,5 @@
 USTC-Helper-original.user.js
 USTC-Helper-fixed.user.js
+
+/output/playwright/
+/dev/node_modules/

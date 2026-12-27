@@ -1,0 +1,6 @@
+interface:
+  display_name: "USTC BB 前端设计"
+  short_description: "统一助手布局和设计变量，优先渲染默认皮肤的桌面与窄栏页面并检查、修复视觉问题"
+  default_prompt: "使用 $bb-frontend-design 按仓库 DESIGN.md 实现界面改动并完成实机浏览器截图复核。"
+policy:
+  allow_implicit_invocation: true

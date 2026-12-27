@@ -798,3 +798,20 @@ test('assignment attempts are read by exact contentId and mapped cleanly', async
     assert.equal(context.describeAttempts({ attemptsAllowed: -1 }), null);
     assert.equal(context.describeAttempts({ attemptsAllowed: null }), null);
 });
+
+test('助手布局只引用统一的尺寸、排版和间距变量', () => {
+    const css = source.match(/css\.textContent = `([\s\S]+?)`;/)?.[1];
+    assert.ok(css, '找不到助手样式');
+    const tokens = css.match(/:root\s*\{([^}]+)\}/)?.[1];
+    assert.ok(tokens, '找不到基础变量');
+    const rules = css.replace(tokens, '').replace(/\/\*[\s\S]*?\*\//g, '');
+    assert.doesNotMatch(rules, /[\d.]+(?:px|r?em|ch|pt|v[hw]|cq[whi])\b/i);
+    assert.doesNotMatch(rules, /(?:gap|margin|padding|radius|font-size|width|height)[\w-]*:\s*[^;{}]*?(?<!\d)(?!100%)\d+%/);
+    assert.doesNotMatch(source, /\.style\.\w+\s*=\s*[^;\n]*\d+(?:px|r?em|pt)\b/);
+    const defined = new Set([...css.matchAll(/(--ub-[\w-]+)\s*:/g)].map(m => m[1]));
+    for (const [, name] of css.matchAll(/var\((--ub-[\w-]+)/g)) assert.ok(defined.has(name), name);
+    for (const [, step, value] of tokens.matchAll(/--ub-space-(\d+):\s*(\d+px)/g)) {
+        assert.ok([2, 4, 6, 8, 12, 16, 20, 24, 40].includes(+step), step);
+        assert.equal(value, step + 'px');
+    }
+});
