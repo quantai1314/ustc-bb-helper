@@ -177,14 +177,13 @@
         .ustc-bb .ustc-bb-day[aria-pressed="true"] { box-shadow: inset 0 0 0 var(--ub-stroke-strong) var(--ub-ink) !important; }
         .ustc-bb .ustc-bb-today[aria-pressed="true"] { box-shadow: inset 0 0 0 var(--ub-stroke-strong) var(--ub-ink), inset 0 0 0 calc(2 * var(--ub-stroke-strong)) var(--ub-inverse) !important; }
 
-        /* 日程与课程共用更新状态和刷新按钮。 */
-        .ustc-bb .ustc-bb-portal-head { border-bottom: var(--ub-stroke) solid var(--ub-line); margin-bottom: var(--ub-space-12); }
+        /* 山景重点卡片位于标签栏上方，日程与课程共用更新状态和刷新按钮。 */
+        .ustc-bb .ustc-bb-portal-head { border-bottom: var(--ub-stroke) solid var(--ub-line); margin: var(--ub-space-8) 0 var(--ub-space-12); }
         .ustc-bb-view-switch { display: flex; gap: var(--ub-space-24); }
         .ustc-bb .ustc-bb-view-switch button { min-height: var(--ub-action); padding: var(--ub-space-8) 0; margin-bottom: calc(-1 * var(--ub-stroke)); border-bottom: var(--ub-stroke-strong) solid transparent; border-radius: 0; color: var(--ub-sub); font-size: var(--ub-font-body); }
         .ustc-bb .ustc-bb-view-switch button:hover { color: var(--ub-ink); }
         .ustc-bb .ustc-bb-view-switch button[aria-pressed="true"] { color: var(--ub-ink); border-color: var(--ub-bar); font-weight: var(--ub-weight-bold); }
         .ustc-bb-portal-head .ustc-bb-sync { margin-left: auto; font-size: var(--ub-font-caption); line-height: var(--ub-line-caption); }
-        .ustc-bb .ustc-bb-view-agenda { margin-top: var(--ub-space-16); }
         .ustc-bb .ustc-bb-view-agenda .ustc-bb-heading { margin-bottom: var(--ub-space-8); font-size: var(--ub-font-subtitle); line-height: var(--ub-line-subtitle); }
 
         /* 日程按日期分组。只有倒计时着色，具体截止时刻保持次要文字颜色。 */
@@ -252,9 +251,9 @@
         .ustc-bb-next:not([href]) svg { display: none; }
         .ustc-bb-next .ustc-bb-next-course { font-size: var(--ub-font-body); color: var(--ub-sub); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
         .ustc-bb-next[href]:hover .ustc-bb-next-title { text-decoration: underline; text-underline-offset: var(--ub-space-4); text-decoration-thickness: var(--ub-stroke); }
-        .ustc-bb .ustc-bb-summary-note { display: flex; gap: var(--ub-space-6); align-items: center; font-size: var(--ub-font-caption); line-height: var(--ub-line-caption); color: var(--ub-warning); margin: var(--ub-space-8) 0 0; }
+        .ustc-bb .ustc-bb-summary-note { display: flex; gap: var(--ub-space-6); align-items: center; font-size: var(--ub-font-caption); line-height: var(--ub-line-caption); color: var(--ub-warning); margin: 0 0 var(--ub-space-12); }
         .ustc-bb .ustc-bb-summary-note svg { flex: none; }
-        .ustc-bb .ustc-bb-index-title { display: flex; align-items: center; gap: var(--ub-space-6) var(--ub-space-12); flex-wrap: wrap; margin: var(--ub-space-16) 0 var(--ub-space-4); padding-bottom: var(--ub-space-8); border-bottom: var(--ub-stroke) solid var(--ub-line); }
+        .ustc-bb .ustc-bb-index-title { display: flex; align-items: center; gap: var(--ub-space-6) var(--ub-space-12); flex-wrap: wrap; margin: 0 0 var(--ub-space-4); padding-bottom: var(--ub-space-8); border-bottom: var(--ub-stroke) solid var(--ub-line); }
         .ustc-bb .ustc-bb-index-title h3 { font: var(--ub-weight-bold) var(--ub-font-subtitle)/var(--ub-line-subtitle) var(--ub-text); color: var(--ub-ink); padding: 0; margin: 0; }
         .ustc-bb .ustc-bb-totals { font-size: var(--ub-font-caption); line-height: var(--ub-line-caption); color: var(--ub-sub); }
         .ustc-bb .ustc-bb-index-title button { min-height: var(--ub-control); margin-left: auto; display: flex; align-items: center; gap: var(--ub-space-4); font: var(--ub-weight-strong) var(--ub-font-caption)/var(--ub-line-caption) var(--ub-text); color: var(--ub-sub); padding: var(--ub-space-4) var(--ub-space-8); border-radius: var(--ub-radius-control); background: var(--ub-wash); }
@@ -1569,7 +1568,7 @@
         ul.before(panel);
         ul.classList.add('ustc-bb-courses');
         agendaView.append(head.heading, note, ruler, only, agenda, clear, later.node, overdue.node);
-        panel.append(head.node, focusCard, agendaView, summaryNote, courseHeader, coursesTitle, ul, noHomework.node);
+        panel.append(focusCard, head.node, agendaView, summaryNote, courseHeader, coursesTitle, ul, noHomework.node);
         const loading = () => items.some(item => !item.ready);
         setView(viewMode);
 

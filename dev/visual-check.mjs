@@ -110,6 +110,12 @@ async function inspect(browser, origin, width, compact = false, theme = 'default
     }
     await page.locator('.ustc-bb-ruler > li').nth(13).waitFor();
     await page.locator('.ustc-bb-focus[aria-busy="false"] .ustc-bb-next[href]').waitFor();
+    const aboveTabs = await card.evaluate(el => {
+        const focus = el.querySelector('.ustc-bb-focus')?.getBoundingClientRect();
+        const head = el.querySelector('.ustc-bb-portal-head')?.getBoundingClientRect();
+        return !!focus && !!head && focus.bottom < head.top;
+    });
+    if (!aboveTabs) errors.push(label + ' 山景卡片未位于标签栏上方');
     await capture(page, 'agenda-' + label, portal);
     if (!compact && width === 1440 && theme === 'default') {
         await capture(page, 'agenda-hover', card, true);
